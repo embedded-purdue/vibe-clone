@@ -1,0 +1,23 @@
+# =============================================================================
+# routes/ — API Route Handlers (URL Endpoints)
+# =============================================================================
+#
+# What goes in this folder?
+#   Each file here defines a group of related API endpoints (routes).
+#   A "route" is a URL path + HTTP method that the server listens for.
+#
+#   Example files you might create here later:
+#     upload.py   — handles POST /upload  (user sends a document)
+#     status.py   — handles GET  /status  (check processing progress)
+#
+# Why separate routes into their own folder?
+#   Keeping all routes in main.py would make it huge and hard to read.
+#   Splitting them by feature keeps each file focused and easy to maintain.
+#   This is called "separation of concerns" — a core software design principle.
+#
+# This .gitkeep file exists only to make Git track this empty folder.
+# Git normally ignores empty folders, so .gitkeep is a convention to
+# "keep" the folder in version control. You can delete it once you add
+# real files here.
+# =============================================================================
+

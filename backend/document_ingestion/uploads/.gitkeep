@@ -1,0 +1,26 @@
+# =============================================================================
+# uploads/ — Temporary Storage for Uploaded Files
+# =============================================================================
+#
+# What goes in this folder?
+#   When a user uploads a document (PDF, image, etc.) through the API, the
+#   backend saves it here temporarily so it can be processed (parsed, analyzed,
+#   etc.). After processing is done, files may be deleted or moved elsewhere.
+#
+# ⚠️  IMPORTANT — Do NOT commit real uploaded files to Git!
+#   This folder should be listed in your .gitignore file to prevent accidentally
+#   pushing user documents to GitHub. Only this .gitkeep placeholder should
+#   ever be committed.
+#
+#   Add this line to your root .gitignore:
+#       backend/document_ingestion/uploads/*
+#       !backend/document_ingestion/uploads/.gitkeep
+#
+# Why store uploads locally (for now)?
+#   During early development, saving to disk is simple and fast.
+#   Later you might replace this with cloud storage like AWS S3 or Google Cloud
+#   Storage, but local storage is a great starting point.
+#
+# This .gitkeep file exists only to make Git track this empty folder.
+# =============================================================================
+

@@ -1,0 +1,32 @@
+# =============================================================================
+# requirements.txt — Python Package Dependencies
+# =============================================================================
+#
+# What is this file?
+#   This file lists every third-party Python library this project needs.
+#   When a new developer joins (or when you set up a fresh machine), they run:
+#
+#       pip install -r requirements.txt
+#
+#   ...and Python automatically downloads and installs everything listed here.
+#   It's like a shopping list for your project's dependencies.
+#
+# Packages included:
+#   fastapi         — The web framework that powers our API endpoints.
+#                     https://fastapi.tiangolo.com/
+#
+#   uvicorn         — A fast web server that actually runs the FastAPI app.
+#                     Think of FastAPI as the engine and uvicorn as the car
+#                     body — you need both to drive.
+#                     https://www.uvicorn.org/
+#
+#   python-multipart — Enables FastAPI to handle file uploads (multipart/form-data).
+#                     Without this, the server can't receive files sent by the
+#                     frontend (like PDFs or images of documents).
+#                     https://pypi.org/project/python-multipart/
+# =============================================================================
+
+fastapi
+uvicorn
+python-multipart
+

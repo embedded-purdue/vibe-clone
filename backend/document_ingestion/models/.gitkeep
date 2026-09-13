@@ -1,0 +1,25 @@
+# =============================================================================
+# models/ — Data Models (Shapes of Data)
+# =============================================================================
+#
+# What goes in this folder?
+#   Models define the "shape" of the data flowing through the app — what
+#   fields an object has, what types those fields are, and which are required.
+#   FastAPI uses a library called Pydantic to define models as Python classes.
+#
+#   Example files you might create here later:
+#     document.py  — describes an uploaded document
+#                    (e.g., filename, file type, upload timestamp, status)
+#     event.py     — describes a calendar event extracted from a document
+#                    (e.g., title, start_time, end_time, location, description)
+#
+# Why use models?
+#   1. Validation: FastAPI automatically checks incoming data against the model
+#      and returns a clear error if something is wrong (e.g., missing a field).
+#   2. Documentation: FastAPI uses models to auto-generate interactive API docs.
+#   3. Clarity: Everyone on the team knows exactly what data looks like.
+#
+# This .gitkeep file exists only to make Git track this empty folder.
+# Delete it once you add real files here.
+# =============================================================================
+
