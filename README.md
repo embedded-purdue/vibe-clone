@@ -1,75 +1,163 @@
-# React + TypeScript + Vite
+# Vibe Clone & DocuReader System
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This repository contains the **Vibe Clone** application, integrating a modern React frontend with the **DocuReader AI Calendar & Study Assistant** backend.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Repository Structure
 
 ```
+vibe-clone/
+├── app/                    # Person 4: FastAPI Backend & Services
+│   ├── api/v1/             # REST Endpoints (documents, pipeline, events, reminders)
+│   ├── core/               # Middleware, config, logging, exceptions
+│   ├── models/             # Pydantic data schemas & contracts
+│   ├── services/           # Ingestion, Extraction, AI Agent, Pipeline Coordinator, Calendar
+│   ├── storage/            # Document & Event store
+│   └── main.py             # FastAPI entrypoint
+├── tests/                  # Person 4: Pytest test suite (unit, integration, e2e)
+├── src/                    # Frontend: React + TypeScript + Vite UI
+├── index.html              # Frontend entrypoint
+├── vite.config.ts          # Vite configuration
+├── package.json            # Frontend dependencies
+├── pyproject.toml          # Python backend configuration
+├── requirements.txt        # Python backend dependencies
+└── README.md
+```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+---
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## DocuReader Backend & Pipeline Integration (Person 4)
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Built by **Person 4** to coordinate the work of the 4-person team:
+- **Person 1**: Document Ingestion (`IIngestionService`)
+- **Person 2**: Document Extraction (`IExtractionService`)
+- **Person 3**: DocuReader AI Agent (`IAiAgentService`)
+- **Person 4**: Backend API, Pipeline Orchestrator, Storage, Deduplication, ICS Export & Automated Tests
 
+### Architecture Overview
+
+```
+                          ┌───────────────────────┐
+                          │   Client / Frontend   │
+                          └──────────┬────────────┘
+                                     │ HTTP (REST)
+                                     ▼
+                ┌─────────────────────────────────────────┐
+                │      FastAPI Backend (Person 4)         │
+                │  - Auth & Correlation Middleware        │
+                │  - Global Exception Handlers            │
+                │  - OpenAPI Interactive Docs (/docs)     │
+                └────────────────────┬────────────────────┘
+                                     │
+                     ┌───────────────┴───────────────┐
+                     ▼                               ▼
+       ┌───────────────────────────┐   ┌───────────────────────────┐
+       │   Pipeline Coordinator    │   │      Calendar Service     │
+       │  - Step 1: Ingestion      │   │  - Deduplication & Merge  │
+       │  - Step 2: Extraction     │   │  - Importance Weighting   │
+       │  - Step 3: AI Analysis    │   │  - RFC 5545 .ics Export  │
+       │  - Step 4: Persistence    │   │  - Notification Density   │
+       └─────────────┬─────────────┘   └───────────────────────────┘
+                     │
+     ┌───────────────┼───────────────┐
+     ▼               ▼               ▼
+┌───────────┐  ┌───────────┐  ┌───────────┐
+│ Person 1  │  │ Person 2  │  │ Person 3  │
+│ Ingestion │  │ Extraction│  │ AI Agent  │
+│  Service  │  │  Service  │  │  Service  │
+└───────────┘  └───────────┘  └───────────┘
+```
+
+---
+
+## How Team Members Plug Their Code In
+
+All components implement clean abstract interfaces defined in `app/services/interfaces.py`.
+
+### Person 1 — Document Ingestion
+Edit `app/services/ingestion.py`:
+- Implement `IIngestionService`:
+  ```python
+  async def validate_file(self, filename: str, file_size: int, content_type: Optional[str] = None) -> bool
+  async def ingest_file(self, filename: str, content: bytes, content_type: Optional[str] = None) -> DocumentMetadata
+  ```
+- Output returned: `DocumentMetadata` (`document_id`, `filename`, `file_type`, `file_path`, `status`).
+
+### Person 2 — Document Parsing & Extraction
+Edit `app/services/extraction.py`:
+- Implement `IExtractionService`:
+  ```python
+  async def extract_text(self, metadata: DocumentMetadata) -> ExtractionResult
+  ```
+- Plug in your PDF, DOCX, or OCR engine (e.g. `pypdf`, `pdfplumber`, `python-docx`, `pytesseract`).
+- Output returned: `ExtractionResult` (`full_text`, `sections`, `page_count`, `has_tables`).
+
+### Person 3 — DocuReader AI Agent
+Edit `app/services/ai_agent.py`:
+- Implement `IAiAgentService`:
+  ```python
+  async def analyze_document(self, extraction: ExtractionResult) -> AiAnalysisResult
+  ```
+- Connect your LLM prompt and structured schema.
+- Output returned: `AiAnalysisResult` (`course: CourseInfo`, `events: List[CalendarEvent]`, `reminders: List[NonTimeSpecificReminder]`).
+
+---
+
+## API Endpoints
+
+### Direct Prompt Aliases
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/documents` | Ingest document (Person 1) |
+| `POST` | `/api/documents/analyze` | Full pipeline: Ingest $\rightarrow$ Extract $\rightarrow$ AI $\rightarrow$ Calendar (Person 4) |
+
+### Structured API Endpoints (`/api/v1/...`)
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/v1/documents/upload` | Upload & validate file (Person 1) |
+| `GET`  | `/api/v1/documents` | List all uploaded documents |
+| `GET`  | `/api/v1/documents/{id}` | Get document metadata & status |
+| `POST` | `/api/v1/documents/{id}/extract` | Trigger document extraction (Person 2) |
+| `GET`  | `/api/v1/documents/{id}/extract` | Get extracted text & sections |
+| `POST` | `/api/v1/documents/{id}/analyze` | Trigger AI event extraction (Person 3) |
+| `GET`  | `/api/v1/documents/{id}/events` | Get events from a document |
+| `POST` | `/api/v1/pipeline/process` | One-shot end-to-end processing |
+| `GET`  | `/api/v1/pipeline/{id}/status` | Check pipeline stage & timing metrics |
+| `GET`  | `/api/v1/events` | Filter calendar events by course, type, date |
+| `POST` | `/api/v1/events` | Add manual calendar / to-do event |
+| `PATCH`| `/api/v1/events/{id}/complete` | Toggle task completion |
+| `POST` | `/api/v1/events/deduplicate` | Merge duplicates and filter notifications |
+| `GET`  | `/api/v1/events/export/ics` | Export `.ics` file for Google/Apple Calendar |
+| `GET`  | `/api/v1/reminders` | Non-time-specific syllabus policies & reminders |
+| `GET`  | `/health` | Application health check |
+
+---
+
+## Running the Backend
+
+### 1. Setup Virtual Environment
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+### 2. Start the API Server
+```powershell
+.venv\Scripts\uvicorn app.main:app --reload --port 8000
+```
+Interactive OpenAPI Swagger documentation will be available at:
+`http://localhost:8000/docs`
+
+### 3. Run Automated Tests
+```powershell
+.venv\Scripts\pytest -v
+```
+
+---
+
+## Running the Frontend (React + Vite)
+```bash
+npm install
+npm run dev
 ```
