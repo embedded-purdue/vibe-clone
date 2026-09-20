@@ -1,0 +1,69 @@
+SETUP — vibe-clone
+==================
+
+Commands to get this project running from a fresh clone.
+
+
+PREREQUISITES
+-------------
+Node.js   ^20.19.0 or >=22.12.0   (required by Vite 8)
+Yarn      1.22.x                   (this repo pins yarn@1.22.22 via the
+                                    "packageManager" field in package.json)
+
+Check what you have:
+
+    node --version
+    yarn --version
+
+If yarn is missing:
+
+    npm i -g yarn
+
+
+INSTALL
+-------
+    yarn install
+
+Use yarn, not npm. The repo tracks yarn.lock, and installing with npm would
+create a competing package-lock.json.
+
+
+RUN THE DEV SERVER
+------------------
+    yarn dev
+
+Serves at http://localhost:5173/ with hot reload. Ctrl+C to stop.
+
+
+OTHER COMMANDS
+--------------
+    yarn build     type-check (tsc -b) and build to dist/
+    yarn preview   serve the built dist/ locally
+    yarn lint      run ESLint
+
+
+TROUBLESHOOTING
+---------------
+"Cannot find package 'babel-plugin-react-compiler'"
+
+    [BABEL] src/main.tsx: Cannot find package 'babel-plugin-react-compiler'
+    imported from node_modules/@vitejs/plugin-react/dist/index.js
+
+The dev server starts fine and the page returns 200, but nothing renders and
+this appears in the terminal.
+
+This project enables React Compiler in vite.config.ts via reactCompilerPreset().
+babel-plugin-react-compiler is only an OPTIONAL peer dependency of
+@vitejs/plugin-react, so it is not installed automatically, and Babel does not
+try to resolve it until the first .tsx file is transformed — which is why the
+server appears to boot cleanly before failing.
+
+It is now declared in devDependencies, so a plain `yarn install` covers it.
+If you still hit this, your node_modules predates that fix:
+
+    rm -rf node_modules
+    yarn install
+
+Note: the README section claiming "The React Compiler is not enabled on this
+template" is leftover boilerplate from the Vite starter and is out of date —
+the compiler IS enabled here.
