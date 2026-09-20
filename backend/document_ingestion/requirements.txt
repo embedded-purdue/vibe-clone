@@ -31,3 +31,7 @@ uvicorn
 python-multipart
 
 requests
+
+# Testing dependencies
+pytest
+httpx
