@@ -2,6 +2,9 @@
 # routes/upload.py — Handles File Upload Requests
 # =============================================================================
 
+# Import os to safely extract basenames from file paths
+import os
+
 # Import APIRouter, UploadFile, File, and HTTPException from FastAPI.
 # - APIRouter: a mini-app that holds a group of related endpoints
 # - UploadFile:  the special type that represents an incoming uploaded file
@@ -60,12 +63,14 @@ async def upload_file(
             detail="No file was uploaded"
         )
 
-    # Get the original filename from the uploaded file object.
-    filename = file.filename
-    # Find the position of the last period in the filename to locate the extension.
-    dot_index = filename.rfind(".")
+    # Get the original filename from the uploaded file object and sanitize it
+    # to prevent path traversal attacks (e.g., ../../../etc/passwd)
+    safe_filename = os.path.basename(file.filename) or "file"
+    
+    # Find the position of the last period in the sanitized filename to locate the extension.
+    dot_index = safe_filename.rfind(".")
     # Extract the extension in lowercase if a period exists, otherwise use an empty string.
-    extension = filename[dot_index:].lower() if dot_index != -1 else ""
+    extension = safe_filename[dot_index:].lower() if dot_index != -1 else ""
 
     # Check if the extracted extension is not in our set of allowed extensions.
     if extension not in ALLOWED_EXTENSIONS:
@@ -83,6 +88,8 @@ async def upload_file(
         metadata = await save_upload_file(
             # Pass the original file object.
             file=file,
+            # Pass the sanitized filename to prevent traversal downstream.
+            safe_filename=safe_filename,
             # Pass the extracted file extension.
             extension=extension,
             # Pass max size for streaming validation

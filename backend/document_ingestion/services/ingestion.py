@@ -8,6 +8,10 @@
 # to be unique every time, so two files will never accidentally get the same name.
 import uuid
 
+# Import `os` so we can call `os.remove()` to clean up partial files on disk
+# when an upload fails partway through.
+import os
+
 # Import `Path` from Python's built-in `pathlib` library.
 # `Path` is a modern, cross-platform way to work with file and folder paths.
 # For example: Path("uploads") / "myfile.pdf" becomes "uploads/myfile.pdf"
@@ -20,11 +24,20 @@ from pathlib import Path
 # so they work correctly regardless of where the server is located.
 from datetime import datetime, timezone
 
-# Import `UploadFile` from FastAPI — this is the type that represents a file
-# the user uploaded via an HTTP request. We import it here only for the type hint
-# in the function signature, which helps editors like VS Code auto-complete our code.
+# Import `UploadFile` and `HTTPException` from FastAPI.
+# - UploadFile: the type that represents a file the user uploaded via an HTTP
+#   request. We import it here only for the type hint in the function signature,
+#   which helps editors like VS Code auto-complete our code.
+# - HTTPException: lets us send back an error response with a specific HTTP
+#   status code (e.g. 413 Payload Too Large) from inside the service layer.
 from fastapi import UploadFile, HTTPException
-import os
+
+# FIX (Critical — Blocking I/O): Import `aiofiles`, an async-native file I/O
+# library.  The standard `open()` call blocks the entire event loop while bytes
+# are written to disk, which would stall every other request on the server.
+# `aiofiles.open()` releases the event loop between each disk operation so that
+# many concurrent uploads can make progress simultaneously without freezing.
+import aiofiles
 
 # Import our `DocumentMetadata` model from the models folder.
 # This model defines the "shape" of the data we return after saving a file.
@@ -49,16 +62,17 @@ UPLOAD_DIR = Path("uploads")
 # `async` means this function can pause and wait for slow things (like writing
 # to disk) without blocking the entire server from handling other requests.
 # Parameters:
-#   - file:       the uploaded file object (from the HTTP request)
-#   - contents:   the raw bytes of the file that were already read in the route
-#   - file_size:  the number of bytes in the file (already computed in the route)
-#   - extension:  the file's extension string, e.g. ".pdf" (already computed in the route)
+#   - file:          the uploaded file object (from the HTTP request)
+#   - safe_filename: the already-sanitized filename from the route (no traversal chars)
+#   - extension:     the file's extension string, e.g. ".pdf" (already computed in the route)
+#   - max_size:      the maximum number of bytes we will accept for this upload
 # Return type annotation `-> DocumentMetadata` tells Python (and your editor)
 # that this function will return a DocumentMetadata object when it finishes.
 async def save_upload_file(
     file: UploadFile,    # The uploaded file object from the HTTP request
+    safe_filename: str,  # The sanitized filename, e.g. "report.pdf" (no path components)
     extension: str,      # The file extension, e.g. ".pdf"
-    max_size: int,       # Maximum allowed size for the file
+    max_size: int,       # Maximum allowed size in bytes for this file
 ) -> DocumentMetadata:   # This function returns a DocumentMetadata object
 
     # ── Step 1: Generate a unique document ID ─────────────────────────────────
@@ -71,10 +85,10 @@ async def save_upload_file(
 
     # ── Step 2: Build the filename ────────────────────────────────────────────
 
-    # `file.filename` is the original name the user uploaded, e.g. "report.pdf".
-    # `file.filename or "file"` is a safety fallback: if the filename is somehow
-    # None or empty, we use the string "file" so the code doesn't crash.
-    original_filename = file.filename or "file"  # e.g. "report.pdf"
+    # Use the sanitized filename passed in from the route.  We never touch
+    # `file.filename` directly here because it may still contain the raw,
+    # un-sanitized value supplied by the client.
+    original_filename = safe_filename or "file"  # e.g. "report.pdf"
 
     # Build the new filename by combining the unique ID and the original filename,
     # separated by an underscore. This makes each saved file completely unique
@@ -91,27 +105,53 @@ async def save_upload_file(
 
     # ── Step 4: Write the file to disk via streaming ──────────────────────────
 
-    # Write the file directly to disk in chunks to avoid OOM for large files.
+    # Track the total number of bytes written so we can enforce the size limit.
     file_size = 0
-    chunk_size = 1024 * 1024  # Read in 1MB chunks
+    chunk_size = 1024 * 1024  # Read in 1 MB chunks
 
-    with file_path.open("wb") as output_file:  # Open (or create) the file for binary writing
-        while True:
-            chunk = await file.read(chunk_size)
-            if not chunk:
-                break
-            
-            output_file.write(chunk)
-            file_size += len(chunk)
-            
-            if file_size > max_size:
-                # If the file is too large, close and delete it, then raise error
-                output_file.close()
-                os.remove(file_path)
-                raise HTTPException(
-                    status_code=413,
-                    detail="File exceeds 1GB size limit"
-                )
+    # FIX (Critical — Blocking I/O) + FIX (High — Orphaned Files):
+    # We use `aiofiles.open()` instead of the built-in `open()` so that each
+    # disk write is non-blocking and the event loop stays free for other requests.
+    #
+    # The entire streaming loop is wrapped in a try/except so that if *anything*
+    # goes wrong mid-upload (client disconnect, disk error, size limit exceeded)
+    # we always delete the partially written file before re-raising the error.
+    # Without this, failed uploads would silently accumulate on disk forever.
+    try:
+        async with aiofiles.open(file_path, "wb") as output_file:
+            while True:
+                # Await the next chunk from the network — non-blocking.
+                chunk = await file.read(chunk_size)
+
+                # An empty chunk signals that the client has finished sending data.
+                if not chunk:
+                    break
+
+                # FIX (Low — Excess Data Written Before Size Check):
+                # Check whether adding this chunk would push the running total
+                # over the limit BEFORE writing anything to disk.  In the original
+                # code the chunk was written first and the check happened after,
+                # meaning one extra chunk always leaked to disk before deletion.
+                if file_size + len(chunk) > max_size:
+                    # Re-raise as an HTTP 413 after cleanup in the except block below.
+                    raise HTTPException(
+                        status_code=413,
+                        detail="File exceeds 1GB size limit"
+                    )
+
+                # Write the chunk to disk asynchronously and update the running total.
+                await output_file.write(chunk)
+                file_size += len(chunk)
+
+    except Exception:
+        # If any error was raised inside the streaming loop (size limit exceeded,
+        # client disconnect, disk full, etc.) we land here.  Delete whatever was
+        # partially written to prevent orphaned files from accumulating on disk,
+        # then re-raise the original exception so the caller receives the correct
+        # error response (e.g. 413 Payload Too Large).
+        if file_path.exists():
+            os.remove(file_path)
+        raise
 
     # ── Step 5: Capture the timestamp ─────────────────────────────────────────
 
@@ -128,9 +168,9 @@ async def save_upload_file(
     # it will raise an error before the data is ever sent back to the client.
     return DocumentMetadata(
         document_id=document_id,          # The unique UUID we generated for this file
-        filename=original_filename,       # The original filename the user uploaded
+        filename=original_filename,       # The sanitized original filename
         file_type=extension,              # The file extension, e.g. ".pdf"
-        size_bytes=file_size,             # The size of the file in bytes
+        size_bytes=file_size,             # The total size of the file in bytes
         storage_path=str(file_path),      # Where on disk the file was saved (as a string)
         uploaded_at=uploaded_at,          # The timestamp of when the upload was saved
         status="uploaded",                # Initial status — the file has just been received
