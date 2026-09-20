@@ -74,3 +74,17 @@ The endpoint returns a JSON object containing the metadata for the uploaded docu
 *   **`uploaded_at`**: ISO 8601 timestamp of when the file was ingested.
 *   **`status`**: The current processing status of the document (e.g., `pending_parsing`, `uploaded`).
 
+
+## Testing
+
+To run the automated tests for the API endpoints (including file upload edge cases), first ensure that you have installed the testing dependencies listed in `requirements.txt`:
+
+```bash
+pip install -r requirements.txt
+```
+
+Then, execute `pytest`:
+
+```bash
+pytest test_upload.py -v
+```
