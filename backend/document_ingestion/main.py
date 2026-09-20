@@ -24,6 +24,10 @@ app = FastAPI()
 # `tags=["upload"]` groups these endpoints together in the auto-generated docs.
 app.include_router(upload_router, prefix="/api", tags=["upload"])
 
+# Import and register the mock processing router to unblock Person 3
+from routes.mock_processing import router as mock_router
+app.include_router(mock_router, prefix="/api/mock", tags=["mock", "processing"])
+
 
 # Define a route (endpoint) using a decorator.
 # @app.get("/") means: "When someone visits http://localhost:8000/ with a GET
