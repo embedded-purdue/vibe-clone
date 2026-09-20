@@ -30,6 +30,10 @@ fastapi
 uvicorn
 python-multipart
 
+# aiofiles — async-native file I/O used by services/ingestion.py to avoid
+# blocking the event loop while streaming large uploads to disk.
+aiofiles
+
 requests
 
 # Testing dependencies
