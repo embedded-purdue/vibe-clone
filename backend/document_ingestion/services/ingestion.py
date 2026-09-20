@@ -23,7 +23,8 @@ from datetime import datetime, timezone
 # Import `UploadFile` from FastAPI — this is the type that represents a file
 # the user uploaded via an HTTP request. We import it here only for the type hint
 # in the function signature, which helps editors like VS Code auto-complete our code.
-from fastapi import UploadFile
+from fastapi import UploadFile, HTTPException
+import os
 
 # Import our `DocumentMetadata` model from the models folder.
 # This model defines the "shape" of the data we return after saving a file.
@@ -56,9 +57,8 @@ UPLOAD_DIR = Path("uploads")
 # that this function will return a DocumentMetadata object when it finishes.
 async def save_upload_file(
     file: UploadFile,    # The uploaded file object from the HTTP request
-    contents: bytes,     # The raw file data (bytes) read from the upload
-    file_size: int,      # The size of the file in bytes
     extension: str,      # The file extension, e.g. ".pdf"
+    max_size: int,       # Maximum allowed size for the file
 ) -> DocumentMetadata:   # This function returns a DocumentMetadata object
 
     # ── Step 1: Generate a unique document ID ─────────────────────────────────
@@ -89,16 +89,29 @@ async def save_upload_file(
     # Example: Path("uploads") / "3f2a7c1d_report.pdf" → Path("uploads/3f2a7c1d_report.pdf")
     file_path = UPLOAD_DIR / unique_filename  # e.g. Path("uploads/3f2a7c1d_report.pdf")
 
-    # ── Step 4: Write the file to disk ────────────────────────────────────────
+    # ── Step 4: Write the file to disk via streaming ──────────────────────────
 
-    # `file_path.open("wb")` opens the target file path for *writing* in *binary* mode.
-    #   "w" = write mode (creates the file if it doesn't exist, overwrites if it does)
-    #   "b" = binary mode (required for non-text files like PDFs and images)
-    # The `with` statement is a "context manager" — it automatically closes the
-    # file for us when the block finishes, even if an error occurs. This prevents
-    # resource leaks (files accidentally left open in memory).
+    # Write the file directly to disk in chunks to avoid OOM for large files.
+    file_size = 0
+    chunk_size = 1024 * 1024  # Read in 1MB chunks
+
     with file_path.open("wb") as output_file:  # Open (or create) the file for binary writing
-        output_file.write(contents)            # Write all the bytes into the file on disk
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            
+            output_file.write(chunk)
+            file_size += len(chunk)
+            
+            if file_size > max_size:
+                # If the file is too large, close and delete it, then raise error
+                output_file.close()
+                os.remove(file_path)
+                raise HTTPException(
+                    status_code=413,
+                    detail="File exceeds 1GB size limit"
+                )
 
     # ── Step 5: Capture the timestamp ─────────────────────────────────────────
 
