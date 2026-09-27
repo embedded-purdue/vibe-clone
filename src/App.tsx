@@ -1,9 +1,77 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import Calendar from './Calendar'
 
+type Theme = 'light' | 'dark' | 'color'
+
+function getLuminance(hex: string) {
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
+  const [red, green, blue] = channels.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  )
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
+function getContrast(first: string, second: string) {
+  const [lighter, darker] = [getLuminance(first), getLuminance(second)].sort((a, b) => b - a)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+function toHex(red: number, green: number, blue: number) {
+  return `#${[red, green, blue].map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
+}
+
+function getComplementaryColor(hex: string, background: string, foreground: string) {
+  const inverse = [1, 3, 5].map((offset) => 255 - Number.parseInt(hex.slice(offset, offset + 2), 16))
+  const complement = toHex(inverse[0], inverse[1], inverse[2])
+  if (getContrast(complement, background) >= 4.5) return complement
+
+  const target = getContrast('#ffffff', background) > getContrast('#08060d', background) ? 255 : 8
+  for (let amount = 0.1; amount <= 1; amount += 0.1) {
+    const adjusted = inverse.map((channel) => channel + (target - channel) * amount)
+    const candidate = toHex(adjusted[0], adjusted[1], adjusted[2])
+    if (getContrast(candidate, background) >= 4.5) return candidate
+  }
+  return foreground
+}
+
 function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [theme, setTheme] = useState<Theme>(() => {
+    const savedTheme = localStorage.getItem('theme')
+    if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'color') return savedTheme
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  })
+  const [themeColor, setThemeColor] = useState(() => localStorage.getItem('theme-color') ?? '#c4d8c7')
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('theme', theme)
+
+    const root = document.documentElement
+    for (const property of ['--bg', '--text', '--text-h', '--border', '--code-bg', '--accent', '--accent-bg', '--accent-border', '--social-bg']) {
+      root.style.removeProperty(property)
+    }
+
+    if (theme === 'color') {
+      const darkText = getContrast('#08060d', themeColor) >= getContrast('#ffffff', themeColor)
+      const foreground = darkText ? '#08060d' : '#ffffff'
+      const accent = getComplementaryColor(themeColor, themeColor, foreground)
+      root.style.colorScheme = darkText ? 'light' : 'dark'
+      root.style.setProperty('--bg', themeColor)
+      root.style.setProperty('--text-h', foreground)
+      root.style.setProperty('--text', foreground)
+      root.style.setProperty('--border', `color-mix(in srgb, ${foreground} 22%, ${themeColor})`)
+      root.style.setProperty('--code-bg', `color-mix(in srgb, ${foreground} 9%, ${themeColor})`)
+      root.style.setProperty('--accent', accent)
+      root.style.setProperty('--accent-bg', `color-mix(in srgb, ${accent} 16%, ${themeColor})`)
+      root.style.setProperty('--accent-border', `color-mix(in srgb, ${accent} 65%, ${themeColor})`)
+      root.style.setProperty('--social-bg', `color-mix(in srgb, ${foreground} 8%, ${themeColor})`)
+      localStorage.setItem('theme-color', themeColor)
+    } else {
+      root.style.colorScheme = theme
+    }
+  }, [theme, themeColor])
 
   return (
     <>
@@ -54,7 +122,47 @@ function App() {
             ×
           </button>
         </div>
-        <p>Calendar preferences</p>
+        <div className="settings-option">
+          <span id="theme-label">Appearance</span>
+          <div className="theme-switch" role="group" aria-labelledby="theme-label">
+            <button
+              type="button"
+              aria-pressed={theme === 'light'}
+              className={theme === 'light' ? 'is-selected' : ''}
+              onClick={() => setTheme('light')}
+            >
+              Light
+            </button>
+            <button
+              type="button"
+              aria-pressed={theme === 'dark'}
+              className={theme === 'dark' ? 'is-selected' : ''}
+              onClick={() => setTheme('dark')}
+            >
+              Dark
+            </button>
+            <button
+              type="button"
+              aria-pressed={theme === 'color'}
+              className={theme === 'color' ? 'is-selected' : ''}
+              onClick={() => setTheme('color')}
+            >
+              Color
+            </button>
+          </div>
+        </div>
+        {theme === 'color' && (
+          <label className="settings-option color-option" htmlFor="theme-color">
+            <span>Calendar color</span>
+            <input
+              id="theme-color"
+              type="color"
+              value={themeColor}
+              onChange={(event) => setThemeColor(event.target.value)}
+              aria-label="Choose calendar color"
+            />
+          </label>
+        )}
       </aside>
     </>
   )
