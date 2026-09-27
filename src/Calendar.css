@@ -2,15 +2,15 @@
   display: flex;
   gap: 24px;
   width: 100%;
-  max-width: 900px;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 32px 20px;
   align-items: flex-start;
 }
 
 .calendar {
-  width: 100%;
-  max-width: 640px;
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding: 0;
   text-align: left;
@@ -85,7 +85,7 @@
 .calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  grid-auto-rows: 92px;
+  grid-auto-rows: clamp(72px, 12vh, 140px);
   gap: 4px;
 }
 
@@ -451,6 +451,7 @@
 @media (max-width: 780px) {
   .calendar-app {
     flex-direction: column;
+    padding: 20px 16px;
   }
 
   .calendar-sidebar {
