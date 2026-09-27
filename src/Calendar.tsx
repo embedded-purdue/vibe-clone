@@ -1,9 +1,16 @@
 import { useMemo, useState } from 'react'
 import './Calendar.css'
 
-type Category = 'personal' | 'work' | 'birthdays'
+type Category = string
 
 type ViewMode = 'month' | 'week' | 'day'
+
+type CalendarCategory = {
+  id: string
+  label: string
+  color: string
+  builtIn?: boolean
+}
 
 type CalendarEvent = {
   id: string
@@ -16,14 +23,26 @@ type EventMap = Record<string, CalendarEvent[]>
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const WEEKDAYS_MIN = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 
-const CATEGORY_META: Record<
-  Category,
-  { label: string; color: string }
-> = {
-  personal: { label: 'Personal', color: '#039be5' },
-  work: { label: 'Work', color: '#33b679' },
-  birthdays: { label: 'Birthdays', color: '#e67c73' },
-}
+const DEFAULT_CATEGORIES: CalendarCategory[] = [
+  {
+    id: 'personal',
+    label: 'Personal',
+    color: '#039be5',
+    builtIn: true,
+  },
+  {
+    id: 'work',
+    label: 'Work',
+    color: '#33b679',
+    builtIn: true,
+  },
+  {
+    id: 'birthdays',
+    label: 'Birthdays',
+    color: '#e67c73',
+    builtIn: true,
+  },
+]
 
 function dateKey(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(
@@ -211,12 +230,24 @@ function Calendar() {
   const [draftCategory, setDraftCategory] =
     useState<Category>('personal')
 
+  const [categories, setCategories] = useState<
+    CalendarCategory[]
+  >(DEFAULT_CATEGORIES)
+
   const [visibleCategories, setVisibleCategories] =
     useState<Set<Category>>(
-      new Set(['personal', 'work', 'birthdays']),
+      new Set(DEFAULT_CATEGORIES.map((category) => category.id)),
     )
 
   const [tasksOpen, setTasksOpen] = useState(true)
+
+  const [addCalendarOpen, setAddCalendarOpen] =
+    useState(false)
+
+  const [newCalendarName, setNewCalendarName] = useState('')
+
+  const [newCalendarColor, setNewCalendarColor] =
+    useState('#7e57c2')
 
   const { year, month } = cursor
 
@@ -233,6 +264,12 @@ function Calendar() {
     () => getWeekDates(selectedDate),
     [selectedDate.getTime()],
   )
+
+  function getCategory(categoryId: string) {
+    return categories.find(
+      (category) => category.id === categoryId,
+    )
+  }
 
   function monthLabel() {
     return new Date(
@@ -380,6 +417,72 @@ function Calendar() {
     })
   }
 
+  function addCalendar() {
+    const name = newCalendarName.trim()
+
+    if (!name) return
+
+    const newCategory: CalendarCategory = {
+      id: crypto.randomUUID(),
+      label: name,
+      color: newCalendarColor,
+      builtIn: false,
+    }
+
+    setCategories((prev) => [...prev, newCategory])
+
+    setVisibleCategories((prev) => {
+      const next = new Set(prev)
+      next.add(newCategory.id)
+      return next
+    })
+
+    setDraftCategory(newCategory.id)
+
+    setNewCalendarName('')
+    setNewCalendarColor('#7e57c2')
+    setAddCalendarOpen(false)
+  }
+
+  function removeCalendar(categoryId: string) {
+    const category = getCategory(categoryId)
+
+    if (!category || category.builtIn) return
+
+    setCategories((prev) =>
+      prev.filter((item) => item.id !== categoryId),
+    )
+
+    setVisibleCategories((prev) => {
+      const next = new Set(prev)
+      next.delete(categoryId)
+      return next
+    })
+
+    if (draftCategory === categoryId) {
+      setDraftCategory('personal')
+    }
+
+    setEvents((prev) => {
+      const next: EventMap = {}
+
+      Object.entries(prev).forEach(
+        ([date, dayEvents]) => {
+          const remaining = dayEvents.filter(
+            (event) =>
+              event.category !== categoryId,
+          )
+
+          if (remaining.length > 0) {
+            next[date] = remaining
+          }
+        },
+      )
+
+      return next
+    })
+  }
+
   function visibleEventsFor(key: string) {
     return (events[key] ?? []).filter((event) =>
       visibleCategories.has(event.category),
@@ -454,39 +557,43 @@ function Calendar() {
 
             {selectedEvents.length > 0 && (
               <ul className="agenda-list">
-                {selectedEvents.map((event) => (
-                  <li key={event.id}>
-                    <span className="agenda-item">
+                {selectedEvents.map((event) => {
+                  const category = getCategory(
+                    event.category,
+                  )
 
-                      <span
-                        className="agenda-dot"
-                        style={{
-                          background:
-                            CATEGORY_META[
-                              event.category
-                            ].color,
-                        }}
-                      />
+                  return (
+                    <li key={event.id}>
+                      <span className="agenda-item">
 
-                      {event.title}
+                        <span
+                          className="agenda-dot"
+                          style={{
+                            background:
+                              category?.color,
+                          }}
+                        />
 
-                    </span>
+                        {event.title}
 
-                    <button
-                      type="button"
-                      className="remove-btn"
-                      onClick={() =>
-                        removeEvent(
-                          selectedKey,
-                          event.id,
-                        )
-                      }
-                      aria-label={`Remove ${event.title}`}
-                    >
-                      ×
-                    </button>
-                  </li>
-                ))}
+                      </span>
+
+                      <button
+                        type="button"
+                        className="remove-btn"
+                        onClick={() =>
+                          removeEvent(
+                            selectedKey,
+                            event.id,
+                          )
+                        }
+                        aria-label={`Remove ${event.title}`}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
 
@@ -512,21 +619,15 @@ function Calendar() {
                 <select
                   value={draftCategory}
                   onChange={(e) =>
-                    setDraftCategory(
-                      e.target.value as Category,
-                    )
+                    setDraftCategory(e.target.value)
                   }
                 >
-                  {(
-                    Object.keys(
-                      CATEGORY_META,
-                    ) as Category[]
-                  ).map((key) => (
+                  {categories.map((category) => (
                     <option
-                      key={key}
-                      value={key}
+                      key={category.id}
+                      value={category.id}
                     >
-                      {CATEGORY_META[key].label}
+                      {category.label}
                     </option>
                   ))}
                 </select>
@@ -554,38 +655,143 @@ function Calendar() {
         />
 
         <div className="sidebar-section">
-          <h4>My calendars</h4>
+
+          <div className="calendar-section-header">
+            <h4>My calendars</h4>
+
+            <button
+              type="button"
+              className="add-calendar-btn"
+              onClick={() =>
+                setAddCalendarOpen(
+                  (open) => !open,
+                )
+              }
+              aria-label="Add calendar"
+            >
+              +
+            </button>
+          </div>
+
+          {addCalendarOpen && (
+            <div className="add-calendar-form">
+
+              <input
+                type="text"
+                placeholder="Calendar name"
+                value={newCalendarName}
+                onChange={(e) =>
+                  setNewCalendarName(
+                    e.target.value,
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    addCalendar()
+                  }
+                }}
+                autoFocus
+              />
+
+              <div className="color-picker-row">
+
+                <label htmlFor="calendar-color">
+                  Color
+                </label>
+
+                <input
+                  id="calendar-color"
+                  type="color"
+                  value={newCalendarColor}
+                  onChange={(e) =>
+                    setNewCalendarColor(
+                      e.target.value,
+                    )
+                  }
+                />
+
+              </div>
+
+              <div className="add-calendar-actions">
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAddCalendarOpen(false)
+                  }
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className="save-calendar-btn"
+                  onClick={addCalendar}
+                  disabled={!newCalendarName.trim()}
+                >
+                  Add
+                </button>
+
+              </div>
+
+            </div>
+          )}
 
           <ul className="category-list">
-            {(
-              Object.keys(
-                CATEGORY_META,
-              ) as Category[]
-            ).map((key) => {
-              const meta = CATEGORY_META[key]
 
-              return (
-                <li key={key}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={visibleCategories.has(
-                        key,
-                      )}
-                      onChange={() =>
-                        toggleCategory(key)
-                      }
-                      style={{
-                        accentColor: meta.color,
-                      }}
-                    />
+            {categories.map((category) => (
+              <li key={category.id}>
 
-                    {meta.label}
-                  </label>
-                </li>
-              )
-            })}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={visibleCategories.has(
+                      category.id,
+                    )}
+                    onChange={() =>
+                      toggleCategory(
+                        category.id,
+                      )
+                    }
+                    style={{
+                      accentColor:
+                        category.color,
+                    }}
+                  />
+
+                  <span
+                    className="category-color-dot"
+                    style={{
+                      background:
+                        category.color,
+                    }}
+                  />
+
+                  <span className="category-name">
+                    {category.label}
+                  </span>
+                </label>
+
+                {!category.builtIn && (
+                  <button
+                    type="button"
+                    className="delete-calendar-btn"
+                    onClick={() =>
+                      removeCalendar(
+                        category.id,
+                      )
+                    }
+                    aria-label={`Delete ${category.label} calendar`}
+                  >
+                    ×
+                  </button>
+                )}
+
+              </li>
+            ))}
+
           </ul>
+
         </div>
 
       </aside>
@@ -732,24 +938,30 @@ function Calendar() {
                       <span className="cell-events">
 
                         {dayEvents.map(
-                          (event) => (
-                            <span
-                              key={event.id}
-                              className="event-chip"
-                              style={{
-                                background:
-                                  CATEGORY_META[
-                                    event.category
-                                  ].color,
-                              }}
-                            >
-                              {event.title}
-                            </span>
-                          ),
+                          (event) => {
+                            const category =
+                              getCategory(
+                                event.category,
+                              )
+
+                            return (
+                              <span
+                                key={event.id}
+                                className="event-chip"
+                                style={{
+                                  background:
+                                    category?.color,
+                                }}
+                              >
+                                {event.title}
+                              </span>
+                            )
+                          },
                         )}
 
                       </span>
                     )}
+
                   </button>
                 )
               })}
@@ -818,20 +1030,25 @@ function Calendar() {
                     <div className="week-events">
 
                       {dayEvents.map(
-                        (event) => (
-                          <span
-                            key={event.id}
-                            className="week-event"
-                            style={{
-                              background:
-                                CATEGORY_META[
-                                  event.category
-                                ].color,
-                            }}
-                          >
-                            {event.title}
-                          </span>
-                        ),
+                        (event) => {
+                          const category =
+                            getCategory(
+                              event.category,
+                            )
+
+                          return (
+                            <span
+                              key={event.id}
+                              className="week-event"
+                              style={{
+                                background:
+                                  category?.color,
+                              }}
+                            >
+                              {event.title}
+                            </span>
+                          )
+                        },
                       )}
 
                     </div>
@@ -895,46 +1112,51 @@ function Calendar() {
                 </p>
               ) : (
                 selectedEvents.map(
-                  (event) => (
-                    <div
-                      className="day-event"
-                      key={event.id}
-                    >
+                  (event) => {
+                    const category =
+                      getCategory(
+                        event.category,
+                      )
 
-                      <div>
+                    return (
+                      <div
+                        className="day-event"
+                        key={event.id}
+                      >
 
-                        <span
-                          className="day-event-dot"
-                          style={{
-                            background:
-                              CATEGORY_META[
-                                event.category
-                              ].color,
-                          }}
-                        />
+                        <div>
 
-                        <span className="day-event-title">
-                          {event.title}
-                        </span>
+                          <span
+                            className="day-event-dot"
+                            style={{
+                              background:
+                                category?.color,
+                            }}
+                          />
+
+                          <span className="day-event-title">
+                            {event.title}
+                          </span>
+
+                        </div>
+
+                        <button
+                          type="button"
+                          className="remove-btn"
+                          onClick={() =>
+                            removeEvent(
+                              selectedKey!,
+                              event.id,
+                            )
+                          }
+                          aria-label={`Remove ${event.title}`}
+                        >
+                          ×
+                        </button>
 
                       </div>
-
-                      <button
-                        type="button"
-                        className="remove-btn"
-                        onClick={() =>
-                          removeEvent(
-                            selectedKey!,
-                            event.id,
-                          )
-                        }
-                        aria-label={`Remove ${event.title}`}
-                      >
-                        ×
-                      </button>
-
-                    </div>
-                  ),
+                    )
+                  },
                 )
               )}
 
@@ -984,50 +1206,74 @@ function Calendar() {
               </p>
             ) : (
               upcomingTasks.map(
-                (task) => (
-                  <button
-                    type="button"
-                    className="task-item"
-                    key={task.id}
-                    onClick={() => {
-                      selectDay(
-                        task.date,
-                      )
+                (task) => {
+                  const category =
+                    getCategory(
+                      task.category,
+                    )
 
-                      setView('day')
-                    }}
-                  >
+                  return (
+                    <div
+                      className="task-item"
+                      key={task.id}
+                    >
 
-                    <div className="task-title">
-                      <span
-                        className="task-category-dot"
-                        style={{
-                          background:
-                            CATEGORY_META[
-                              task.category
-                            ].color,
+                      <button
+                        type="button"
+                        className="task-content"
+                        onClick={() => {
+                          selectDay(task.date)
+                          setView('day')
                         }}
-                      />
+                      >
 
-                      {task.title}
+                        <div className="task-title">
+
+                          <span
+                            className="task-category-dot"
+                            style={{
+                              background:
+                                category?.color,
+                            }}
+                          />
+
+                          {task.title}
+
+                        </div>
+
+                        <div className="task-date">
+                          {keyToDate(
+                            task.date,
+                          ).toLocaleDateString(
+                            undefined,
+                            {
+                              weekday: 'short',
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            },
+                          )}
+                        </div>
+
+                      </button>
+
+                      <button
+                        type="button"
+                        className="task-remove-btn"
+                        onClick={() =>
+                          removeEvent(
+                            task.date,
+                            task.id,
+                          )
+                        }
+                        aria-label={`Remove ${task.title}`}
+                      >
+                        ×
+                      </button>
+
                     </div>
-
-                    <div className="task-date">
-                      {keyToDate(
-                        task.date,
-                      ).toLocaleDateString(
-                        undefined,
-                        {
-                          weekday: 'short',
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        },
-                      )}
-                    </div>
-
-                  </button>
-                ),
+                  )
+                },
               )
             )}
 
