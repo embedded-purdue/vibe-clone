@@ -95,7 +95,20 @@
   color: var(--text);
 }
 
-.mini-grid {
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 6px;
+}
+
+.calendar-weekdays span {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text);
+  padding: 4px 0;
+}
+
+.calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   grid-auto-rows: clamp(72px, 12vh, 140px);
