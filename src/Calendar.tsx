@@ -44,6 +44,15 @@ function dateKey(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
+function keyToDate(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+function toKey(date: Date) {
+  return dateKey(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
 function toKey(date: Date) {
   return dateKey(date.getFullYear(), date.getMonth(), date.getDate())
 }
