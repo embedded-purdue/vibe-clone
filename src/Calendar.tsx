@@ -21,7 +21,14 @@ const CATEGORY_META: Record<Category, { label: string; color: string }> = {
 }
 
 function dateKey(year: number, month: number, day: number) {
-  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(
+    day,
+  ).padStart(2, '0')}`
+}
+
+function keyToDate(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(y, m - 1, d)
 }
 
 function keyToDate(key: string): Date {
@@ -118,26 +125,59 @@ function Calendar() {
 
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() })
   const [events, setEvents] = useState<EventMap>({})
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+
   const [draftTitle, setDraftTitle] = useState('')
   const [draftCategory, setDraftCategory] = useState<Category>('personal')
   const [visibleCategories, setVisibleCategories] = useState<Set<Category>>(
     new Set(['personal', 'work', 'birthdays']),
   )
 
+  const [draftCategory, setDraftCategory] =
+    useState<Category>('personal')
+
+  const [categories, setCategories] = useState<
+    CalendarCategory[]
+  >(DEFAULT_CATEGORIES)
+
+  const [visibleCategories, setVisibleCategories] =
+    useState<Set<Category>>(
+      new Set(DEFAULT_CATEGORIES.map((category) => category.id)),
+    )
+
+  const [tasksOpen, setTasksOpen] = useState(true)
+
+  const [addCalendarOpen, setAddCalendarOpen] =
+    useState(false)
+
+  const [newCalendarName, setNewCalendarName] = useState('')
+
+  const [newCalendarColor, setNewCalendarColor] =
+    useState('#7e57c2')
+
   const { year, month } = cursor
 
   const grid = useMemo(() => buildGrid(year, month), [year, month])
 
-  const monthLabel = new Date(year, month, 1).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  })
+    return selectedDate.toLocaleDateString(undefined, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    })
+  }
 
   function changeMonth(delta: number) {
     setCursor((prev) => {
-      const next = new Date(prev.year, prev.month + delta, 1)
-      return { year: next.getFullYear(), month: next.getMonth() }
+      const next = new Date(
+        prev.year,
+        prev.month + delta,
+        1,
+      )
+
+      return {
+        year: next.getFullYear(),
+        month: next.getMonth(),
+      }
     })
   }
 
@@ -170,8 +210,12 @@ function Calendar() {
     }
     setEvents((prev) => ({
       ...prev,
-      [selectedKey]: [...(prev[selectedKey] ?? []), newEvent],
+      [selectedKey]: [
+        ...(prev[selectedKey] ?? []),
+        newEvent,
+      ],
     }))
+
     setDraftTitle('')
     // panel stays open so you can add multiple events in a row
   }
@@ -179,7 +223,9 @@ function Calendar() {
   function removeEvent(key: string, id: string) {
     setEvents((prev) => ({
       ...prev,
-      [key]: (prev[key] ?? []).filter((event) => event.id !== id),
+      [key]: (prev[key] ?? []).filter(
+        (event) => event.id !== id,
+      ),
     }))
   }
 
