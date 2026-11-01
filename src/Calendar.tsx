@@ -9,6 +9,8 @@ type CalendarEvent = {
   id: string
   title: string
   category: Category
+  time?: string
+  endTime?: string
 }
 
 type EventMap = Record<string, CalendarEvent[]>
@@ -17,10 +19,18 @@ type Task = {
   id: string
   text: string
   done: boolean
-  // Set when the task was created from a calendar event
   dateKey?: string
-  eventId?: string
   category?: Category
+}
+
+type RenderableEntry = {
+  id: string
+  title: string
+  category: Category
+  time?: string
+  endTime?: string
+  isTask: boolean
+  done?: boolean
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -165,17 +175,25 @@ export default function Calendar() {
   const [view, setView] = useState<ViewMode>('month')
   const [screen, setScreen] = useState<ScreenMode>('calendar')
   const [selectedKey, setSelectedKey] = useState<string>(todayKey)
-  const [agendaOpen, setAgendaOpen] = useState(false)
+  const [agendaMode, setAgendaMode] = useState<'sidebar' | 'modal' | null>(null)
   const [miniYear, setMiniYear] = useState(today.getFullYear())
   const [miniMonth, setMiniMonth] = useState(today.getMonth())
+  
   const [events, setEvents] = useState<EventMap>({})
   const [visible, setVisible] = useState<Record<Category, boolean>>({
     personal: true,
     work: true,
     birthdays: true,
   })
+  
+  // Form & Edit State
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [newTitle, setNewTitle] = useState('')
   const [newCategory, setNewCategory] = useState<Category>('personal')
+  const [newType, setNewType] = useState<'event' | 'task'>('event')
+  const [newTime, setNewTime] = useState('09:00')
+  const [newEndTime, setNewEndTime] = useState('10:00')
+  
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskText, setTaskText] = useState('')
 
@@ -221,7 +239,6 @@ export default function Calendar() {
   function changeView(next: ViewMode) {
     setView(next)
     setScreen('calendar')
-    // Keep the selected day in range when switching views
     setCursor(keyToDate(selectedKey))
   }
 
@@ -243,26 +260,103 @@ export default function Calendar() {
     return cursor.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
   })()
 
-  /* ----- events ----- */
+  /* ----- events & tasks logic ----- */
 
-  function eventsFor(key: string) {
-    return (events[key] ?? []).filter((event) => visible[event.category])
+  function entriesFor(key: string): RenderableEntry[] {
+    const dayEvents = (events[key] ?? [])
+      .filter((event) => visible[event.category])
+      .map((e) => ({ ...e, isTask: false }));
+      
+    const dayTasks = tasks
+      .filter((task) => task.dateKey === key && task.category && visible[task.category])
+      .map((t) => ({
+        id: t.id,
+        title: t.text,
+        category: t.category!,
+        isTask: true,
+        done: t.done,
+      }));
+      
+    return [...dayEvents, ...dayTasks];
   }
 
-  function addEvent() {
+  function startEdit(entry: RenderableEntry, openInModal: boolean) {
+    setEditingId(entry.id)
+    setNewTitle(entry.title)
+    setNewCategory(entry.category)
+    setNewType(entry.isTask ? 'task' : 'event')
+    setNewTime(entry.time || '09:00')
+    setNewEndTime(entry.endTime || '10:00')
+    setAgendaMode(openInModal ? 'modal' : 'sidebar')
+  }
+
+  function cancelEdit() {
+    setEditingId(null)
+    setNewTitle('')
+    setNewType('event')
+    setNewTime('09:00')
+    setNewEndTime('10:00')
+  }
+
+  function addEntry() {
     const title = newTitle.trim()
     if (!title) return
-    const event: CalendarEvent = { id: makeId(), title, category: newCategory }
-    setEvents((prev) => ({ ...prev, [selectedKey]: [...(prev[selectedKey] ?? []), event] }))
-    // Also add it to the task list, linked to the event
-    setTasks((prev) => [
-      ...prev,
-      { id: makeId(), text: title, done: false, dateKey: selectedKey, eventId: event.id, category: newCategory },
-    ])
+
+    const isAllDay = newCategory === 'birthdays';
+    let doneState = false;
+
+    if (editingId) {
+      const existingTask = tasks.find(t => t.id === editingId)
+      if (existingTask) doneState = existingTask.done;
+      
+      setTasks((prev) => prev.filter((t) => t.id !== editingId))
+      setEvents((prev) => {
+        const next = { ...prev }
+        Object.keys(next).forEach(k => {
+          next[k] = next[k].filter(e => e.id !== editingId)
+        })
+        return next
+      })
+      
+      if (newType === 'event') {
+        const event: CalendarEvent = {
+          id: editingId,
+          title,
+          category: newCategory,
+          time: isAllDay ? undefined : newTime,
+          endTime: isAllDay ? undefined : newEndTime
+        }
+        setEvents((prev) => ({ ...prev, [selectedKey]: [...(prev[selectedKey] ?? []), event] }))
+      } else {
+        setTasks((prev) => [
+          ...prev,
+          { id: editingId, text: title, done: doneState, dateKey: selectedKey, category: newCategory },
+        ])
+      }
+      setEditingId(null)
+      setAgendaMode(null)
+    } else {
+      if (newType === 'event') {
+        const event: CalendarEvent = { 
+          id: makeId(), 
+          title, 
+          category: newCategory, 
+          time: isAllDay ? undefined : newTime,
+          endTime: isAllDay ? undefined : newEndTime
+        }
+        setEvents((prev) => ({ ...prev, [selectedKey]: [...(prev[selectedKey] ?? []), event] }))
+      } else {
+        setTasks((prev) => [
+          ...prev,
+          { id: makeId(), text: title, done: false, dateKey: selectedKey, category: newCategory },
+        ])
+      }
+    }
+    
     setNewTitle('')
   }
 
-  function removeEventOnly(key: string, id: string) {
+  function deleteEvent(key: string, id: string) {
     setEvents((prev) => {
       const remaining = (prev[key] ?? []).filter((event) => event.id !== id)
       const next = { ...prev }
@@ -271,31 +365,6 @@ export default function Calendar() {
       return next
     })
   }
-
-  function deleteEvent(key: string, id: string) {
-    removeEventOnly(key, id)
-    setTasks((prev) => prev.filter((task) => task.eventId !== id))
-  }
-
-  const doneEventIds = useMemo(
-    () => new Set(tasks.filter((task) => task.done && task.eventId).map((task) => task.eventId)),
-    [tasks],
-  )
-
-  function renderChip(event: CalendarEvent) {
-    return (
-      <span
-        key={event.id}
-        className={'event-chip' + (doneEventIds.has(event.id) ? ' is-done' : '')}
-        style={{ backgroundColor: CATEGORY_META[event.category].color }}
-        title={event.title}
-      >
-        {event.title}
-      </span>
-    )
-  }
-
-  /* ----- tasks ----- */
 
   function addTask() {
     const text = taskText.trim()
@@ -306,7 +375,50 @@ export default function Calendar() {
 
   function removeTask(task: Task) {
     setTasks((prev) => prev.filter((t) => t.id !== task.id))
-    if (task.eventId && task.dateKey) removeEventOnly(task.dateKey, task.eventId)
+  }
+  
+  function removeTaskById(id: string) {
+    setTasks((prev) => prev.filter((t) => t.id !== id))
+  }
+
+  function renderChip(entry: RenderableEntry, cellKey: string) {
+    const timeDisplay = entry.time 
+      ? (entry.endTime ? `${entry.time} - ${entry.endTime}` : entry.time) 
+      : '';
+      
+    return (
+      <span
+        key={entry.id}
+        className={`event-chip ${entry.done ? 'is-done' : ''}`}
+        style={{ backgroundColor: CATEGORY_META[entry.category].color }}
+        title={`${timeDisplay ? timeDisplay + ' - ' : ''}${entry.title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          selectDay(cellKey);
+          startEdit(entry, true);
+        }}
+      >
+        <span className="event-chip-content">
+          {timeDisplay && <strong style={{marginRight: '4px'}}>{timeDisplay}</strong>}
+          {entry.title}
+        </span>
+        <button
+          type="button"
+          className="event-chip-delete"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (entry.isTask) {
+              removeTaskById(entry.id);
+            } else {
+              deleteEvent(cellKey, entry.id);
+            }
+          }}
+          title="Delete"
+        >
+          ×
+        </button>
+      </span>
+    )
   }
 
   /* ----- views ----- */
@@ -334,12 +446,13 @@ export default function Calendar() {
                 }
                 onClick={() => {
                   selectDay(cell.key)
-                  setAgendaOpen(true)
+                  cancelEdit()
+                  setAgendaMode('modal')
                 }}
                 onDoubleClick={() => openDayView(cell.key)}
               >
                 <span className="cell-day">{cell.day}</span>
-                <span className="cell-events">{eventsFor(cell.key).map(renderChip)}</span>
+                <span className="cell-events">{entriesFor(cell.key).map(entry => renderChip(entry, cell.key))}</span>
               </button>
             ),
           )}
@@ -352,7 +465,7 @@ export default function Calendar() {
     return (
       <div className="week-view">
         {weekDates.map(({ day, key, date }) => {
-          const dayEvents = eventsFor(key)
+          const dayEntries = entriesFor(key)
           return (
             <button
               type="button"
@@ -362,7 +475,8 @@ export default function Calendar() {
               }
               onClick={() => {
                 selectDay(key)
-                setAgendaOpen(true)
+                cancelEdit()
+                setAgendaMode('modal')
               }}
               onDoubleClick={() => openDayView(key)}
             >
@@ -371,7 +485,7 @@ export default function Calendar() {
                 <strong>{day}</strong>
               </span>
               <span className="week-day-events">
-                {dayEvents.length ? dayEvents.map(renderChip) : <span className="week-day-empty">No events</span>}
+                {dayEntries.length ? dayEntries.map(entry => renderChip(entry, key)) : <span className="week-day-empty">No events</span>}
               </span>
             </button>
           )
@@ -382,34 +496,46 @@ export default function Calendar() {
 
   function renderDay() {
     const key = toKey(cursor)
-    const dayEvents = eventsFor(key)
+    const dayEntries = entriesFor(key)
     return (
       <div className={'day-view' + (key === todayKey ? ' is-today' : '')}>
         <h3>{formatLongDate(key)}</h3>
-        {dayEvents.length === 0 ? (
+        {dayEntries.length === 0 ? (
           <p className="day-view-empty">No events. Use Create to add one.</p>
         ) : (
           <ul className="day-view-list">
-            {dayEvents.map((event) => (
-              <li
-                key={event.id}
-                className="day-event"
-                style={{ borderLeftColor: CATEGORY_META[event.category].color }}
-              >
-                <span className="day-event-info">
-                  <span className="day-event-title">{event.title}</span>
-                  <span className="day-event-category">{CATEGORY_META[event.category].label}</span>
-                </span>
-                <button
-                  type="button"
-                  className="remove-btn"
-                  aria-label={`Remove ${event.title}`}
-                  onClick={() => deleteEvent(key, event.id)}
+            {dayEntries.map((entry) => {
+              const timeDisplay = entry.time 
+                ? (entry.endTime ? `${entry.time} - ${entry.endTime}` : entry.time) 
+                : '';
+                
+              return (
+                <li
+                  key={entry.id}
+                  className={`day-event ${entry.done ? 'is-done' : ''}`}
+                  style={{ borderLeftColor: CATEGORY_META[entry.category].color }}
                 >
-                  ×
-                </button>
-              </li>
-            ))}
+                  <span className="day-event-info">
+                    <span className="day-event-title">{entry.title}</span>
+                    <span className="day-event-category">
+                      {timeDisplay && <strong style={{marginRight: '6px'}}>{timeDisplay}</strong>}
+                      {entry.isTask ? `Task • ${CATEGORY_META[entry.category].label}` : CATEGORY_META[entry.category].label}
+                    </span>
+                  </span>
+                  <div className="day-event-actions">
+                    <button type="button" className="edit-btn" onClick={() => startEdit(entry, true)}>Edit</button>
+                    <button
+                      type="button"
+                      className="delete-btn"
+                      aria-label={`Remove ${entry.title}`}
+                      onClick={() => entry.isTask ? removeTaskById(entry.id) : deleteEvent(key, entry.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         )}
       </div>
@@ -491,88 +617,167 @@ export default function Calendar() {
     )
   }
 
-  const agendaEvents = eventsFor(selectedKey)
+  const agendaEntries = entriesFor(selectedKey)
+
+  const agendaContent = (
+    <div className="calendar-agenda" onClick={(e) => e.stopPropagation()}>
+      <div className="agenda-header">
+        <h3>{editingId ? 'Edit Entry' : formatLongDate(selectedKey)}</h3>
+        <button
+          type="button"
+          className="agenda-close"
+          aria-label="Close"
+          onClick={() => {
+            setAgendaMode(null)
+            cancelEdit()
+          }}
+        >
+          ×
+        </button>
+      </div>
+
+      {!editingId && agendaEntries.length > 0 && (
+        <ul className="agenda-list">
+          {agendaEntries.map((entry) => (
+            <li key={entry.id}>
+              <span className={`agenda-item ${entry.done ? 'is-done' : ''}`}>
+                <span
+                  className="agenda-dot"
+                  style={{ backgroundColor: CATEGORY_META[entry.category].color }}
+                />
+                {entry.title}
+              </span>
+              <div className="day-event-actions">
+                <button type="button" className="edit-btn" onClick={() => startEdit(entry, agendaMode === 'modal')}>Edit</button>
+                <button
+                  type="button"
+                  className="delete-btn"
+                  aria-label={`Remove ${entry.title}`}
+                  onClick={() => entry.isTask ? removeTaskById(entry.id) : deleteEvent(selectedKey, entry.id)}
+                >
+                  Delete
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form
+        className="agenda-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          addEntry()
+        }}
+      >
+        <input
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder="Add title"
+          aria-label="Event title"
+          autoFocus
+        />
+        
+        <div className="type-toggle">
+          <button 
+            type="button" 
+            className={newType === 'event' ? 'is-active' : ''} 
+            onClick={() => setNewType('event')}
+          >
+            Event
+          </button>
+          <button 
+            type="button" 
+            className={newType === 'task' ? 'is-active' : ''} 
+            onClick={() => setNewType('task')}
+          >
+            Task
+          </button>
+        </div>
+
+        {newType === 'event' && newCategory !== 'birthdays' && (
+          <div className="agenda-form-row time-row">
+            <input
+              type="time"
+              className="time-input"
+              value={newTime}
+              onChange={(e) => setNewTime(e.target.value)}
+              aria-label="Start time"
+            />
+            <span>-</span>
+            <input
+              type="time"
+              className="time-input"
+              value={newEndTime}
+              onChange={(e) => setNewEndTime(e.target.value)}
+              aria-label="End time"
+            />
+          </div>
+        )}
+        
+        <div className="agenda-form-row">
+          <select
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value as Category)}
+            aria-label="Calendar category"
+          >
+            {CATEGORIES.map((category) => (
+              <option key={category} value={category}>
+                {CATEGORY_META[category].label}
+              </option>
+            ))}
+          </select>
+          <div className="form-actions">
+            {editingId && (
+              <button
+                type="button"
+                className="delete-entry-btn"
+                onClick={() => {
+                  if (newType === 'task') {
+                    removeTaskById(editingId);
+                  } else {
+                    deleteEvent(selectedKey, editingId);
+                  }
+                  cancelEdit();
+                  setAgendaMode(null);
+                }}
+              >
+                Delete
+              </button>
+            )}
+            <div className="form-actions-right">
+              {editingId && (
+                <button type="button" className="cancel-btn" onClick={cancelEdit}>
+                  Cancel
+                </button>
+              )}
+              <button type="submit" disabled={!newTitle.trim()}>
+                {editingId ? 'Update' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
 
   /* ----- layout ----- */
 
   return (
     <div className="calendar-app">
       <aside className="calendar-sidebar">
-        <button type="button" className="create-btn" onClick={() => setAgendaOpen(true)}>
+        <button 
+          type="button" 
+          className="create-btn" 
+          onClick={() => {
+            if (agendaMode !== 'sidebar') cancelEdit();
+            setAgendaMode(agendaMode === 'sidebar' ? null : 'sidebar')
+          }}
+        >
           + Create
         </button>
 
-        {agendaOpen && (
-          <div className="calendar-agenda">
-            <div className="agenda-header">
-              <h3>{formatLongDate(selectedKey)}</h3>
-              <button
-                type="button"
-                className="agenda-close"
-                aria-label="Close"
-                onClick={() => setAgendaOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            {agendaEvents.length > 0 && (
-              <ul className="agenda-list">
-                {agendaEvents.map((event) => (
-                  <li key={event.id}>
-                    <span className="agenda-item">
-                      <span
-                        className="agenda-dot"
-                        style={{ backgroundColor: CATEGORY_META[event.category].color }}
-                      />
-                      {event.title}
-                    </span>
-                    <button
-                      type="button"
-                      className="remove-btn"
-                      aria-label={`Remove ${event.title}`}
-                      onClick={() => deleteEvent(selectedKey, event.id)}
-                    >
-                      ×
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <form
-              className="agenda-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                addEvent()
-              }}
-            >
-              <input
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Add event title"
-                aria-label="Event title"
-                autoFocus
-              />
-              <div className="agenda-form-row">
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as Category)}
-                  aria-label="Calendar"
-                >
-                  {CATEGORIES.map((category) => (
-                    <option key={category} value={category}>
-                      {CATEGORY_META[category].label}
-                    </option>
-                  ))}
-                </select>
-                <button type="submit" disabled={!newTitle.trim()}>
-                  Add
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+        {agendaMode === 'sidebar' && agendaContent}
 
         <MiniCalendar
           year={miniYear}
@@ -582,6 +787,8 @@ export default function Calendar() {
           onSelectDay={(key) => {
             selectDay(key)
             setScreen('calendar')
+            cancelEdit()
+            setAgendaMode('sidebar')
           }}
           onPrev={() => shiftMini(-1)}
           onNext={() => shiftMini(1)}
@@ -611,21 +818,19 @@ export default function Calendar() {
         <div className="calendar-header">
           <div className="calendar-nav">
             {screen === 'calendar' && (
-              <button type="button" onClick={() => shift(-1)} aria-label="Previous">
-                ‹
-              </button>
-            )}
-            <h2>{headerLabel}</h2>
-            {screen === 'calendar' && (
-              <>
-                <button type="button" onClick={() => shift(1)} aria-label="Next">
-                  ›
-                </button>
+              <div className="nav-controls">
                 <button type="button" className="today-btn" onClick={() => selectDay(todayKey)}>
                   Today
                 </button>
-              </>
+                <button type="button" onClick={() => shift(-1)} aria-label="Previous">
+                  ‹
+                </button>
+                <button type="button" onClick={() => shift(1)} aria-label="Next">
+                  ›
+                </button>
+              </div>
             )}
+            <h2>{headerLabel}</h2>
           </div>
 
           <div className="calendar-header-actions">
@@ -659,6 +864,12 @@ export default function Calendar() {
               ? renderWeek()
               : renderDay()}
       </div>
+
+      {agendaMode === 'modal' && (
+        <div className="agenda-overlay" onClick={() => { setAgendaMode(null); cancelEdit(); }}>
+          {agendaContent}
+        </div>
+      )}
     </div>
   )
 }
