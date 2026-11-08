@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './Calendar.css'
 
 type Category = 'personal' | 'work' | 'birthdays'
@@ -43,6 +43,36 @@ const CATEGORY_META: Record<Category, { label: string; color: string }> = {
 }
 
 const CATEGORIES = Object.keys(CATEGORY_META) as Category[]
+
+type ReminderSelection =
+  | '1 week in advance'
+  | '1 day in advance'
+  | '12 hours in advance'
+  | '1 hour in advance'
+  | 'Custom'
+
+type ReminderSettings = {
+  selections: ReminderSelection[]
+  customHours: number
+}
+
+function parseTimeString(time: string | undefined) {
+  if (!time) return { hour: 9, minute: 0 }
+  const [hours = '9', minutes = '0'] = time.split(':')
+  return { hour: Number.parseInt(hours, 10) || 9, minute: Number.parseInt(minutes, 10) || 0 }
+}
+
+function getReminderOffsets(settings: ReminderSettings) {
+  const offsets = settings.selections.flatMap((selection) => {
+    if (selection === '1 week in advance') return [7 * 24 * 60 * 60 * 1000]
+    if (selection === '1 day in advance') return [24 * 60 * 60 * 1000]
+    if (selection === '12 hours in advance') return [12 * 60 * 60 * 1000]
+    if (selection === '1 hour in advance') return [60 * 60 * 1000]
+    return [settings.customHours * 60 * 60 * 1000]
+  })
+
+  return [...new Set(offsets)]
+}
 
 function makeId() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -167,7 +197,13 @@ function MiniCalendar({
 
 /* ---------------------------------- Main calendar ---------------------------------- */
 
-export default function Calendar() {
+export default function Calendar({
+  reminderSettings,
+  onNotify,
+}: {
+  reminderSettings?: ReminderSettings
+  onNotify?: (title: string, message: string, tone?: 'info' | 'success') => void
+}) {
   const today = new Date()
   const todayKey = toKey(today)
 
@@ -196,11 +232,51 @@ export default function Calendar() {
   
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskText, setTaskText] = useState('')
+  const firedReminders = useRef(new Set<string>())
 
   const year = cursor.getFullYear()
   const month = cursor.getMonth()
   const monthGrid = useMemo(() => buildGrid(year, month), [year, month])
   const weekDates = useMemo(() => getWeekDates(cursor), [cursor])
+
+  useEffect(() => {
+    if (!reminderSettings || !onNotify) return
+
+    const checkReminders = () => {
+      const now = Date.now()
+      const reminderOffsets = getReminderOffsets(reminderSettings)
+
+      Object.entries(events).forEach(([key, dayEvents]) => {
+        dayEvents.forEach((event) => {
+          const [yearValue, monthValue, dayValue] = key.split('-').map(Number)
+          const { hour, minute } = parseTimeString(event.time)
+          const eventDate = new Date(yearValue, monthValue - 1, dayValue, hour, minute, 0, 0)
+
+          reminderOffsets.forEach((offset) => {
+            const reminderTime = eventDate.getTime() - offset
+            const reminderKey = `${event.id}-${offset}`
+
+            if (now >= reminderTime && !firedReminders.current.has(reminderKey)) {
+              firedReminders.current.add(reminderKey)
+              onNotify(
+                'Upcoming event',
+                `${event.title} starts at ${event.time ?? '9:00 AM'} on ${new Date(eventDate).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                })}.`,
+                'info',
+              )
+            }
+          })
+        })
+      })
+    }
+
+    checkReminders()
+    const intervalId = window.setInterval(checkReminders, 30000)
+
+    return () => window.clearInterval(intervalId)
+  }, [events, reminderSettings, onNotify])
 
   /* ----- navigation ----- */
 

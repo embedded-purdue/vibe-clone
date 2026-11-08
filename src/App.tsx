@@ -1,8 +1,108 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import Calendar from './Calendar'
 
 type Theme = 'light' | 'dark' | 'color'
+type NotificationTone = 'info' | 'success'
+
+type NotificationSelection =
+  | '1 week in advance'
+  | '1 day in advance'
+  | '12 hours in advance'
+  | '1 hour in advance'
+  | 'Custom'
+
+type NotificationSettings = {
+  selections: NotificationSelection[]
+  customHours: number
+}
+
+type NotificationItem = {
+  title: string
+  message: string
+  tone?: NotificationTone
+}
+
+const notificationOptions = [
+  '1 week in advance',
+  '1 day in advance',
+  '12 hours in advance',
+  '1 hour in advance',
+  'Custom',
+] as const
+
+const defaultNotificationSettings: NotificationSettings = {
+  selections: ['1 day in advance'],
+  customHours: 12,
+}
+
+function readNotificationSettings(): NotificationSettings {
+  const saved = localStorage.getItem('notification-settings')
+  if (!saved) return defaultNotificationSettings
+
+  try {
+    const parsed = JSON.parse(saved) as Partial<NotificationSettings>
+    const selections = Array.isArray(parsed.selections)
+      ? parsed.selections.filter((option): option is NotificationSelection =>
+          notificationOptions.includes(option as NotificationSelection),
+        )
+      : defaultNotificationSettings.selections
+
+    return {
+      selections,
+      customHours: Number.isFinite(parsed.customHours) ? Number(parsed.customHours) : defaultNotificationSettings.customHours,
+    }
+  } catch {
+    return defaultNotificationSettings
+  }
+}
+
+class UserNotification {
+  private readonly stack: HTMLDivElement
+
+  constructor() {
+    const existing = document.querySelector('.notification-stack') as HTMLDivElement | null
+    if (existing) {
+      this.stack = existing
+      return
+    }
+
+    this.stack = document.createElement('div')
+    this.stack.className = 'notification-stack'
+    document.body.appendChild(this.stack)
+  }
+
+  show({ title, message, tone = 'info' }: NotificationItem) {
+    const toast = document.createElement('div')
+    toast.className = `notification-card notification-card--${tone}`
+
+    const heading = document.createElement('div')
+    heading.className = 'notification-card__header'
+    heading.textContent = title
+
+    const body = document.createElement('p')
+    body.className = 'notification-card__body'
+    body.textContent = message
+
+    const dismissButton = document.createElement('button')
+    dismissButton.type = 'button'
+    dismissButton.className = 'notification-card__close'
+    dismissButton.setAttribute('aria-label', 'Dismiss notification')
+    dismissButton.textContent = '×'
+    dismissButton.addEventListener('click', () => {
+      toast.classList.add('is-dismissed')
+      window.setTimeout(() => toast.remove(), 180)
+    })
+
+    toast.append(heading, body, dismissButton)
+    this.stack.appendChild(toast)
+
+    window.setTimeout(() => {
+      toast.classList.add('is-dismissed')
+      window.setTimeout(() => toast.remove(), 180)
+    }, 4000)
+  }
+}
 
 function getLuminance(hex: string) {
   const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
@@ -43,6 +143,66 @@ function App() {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
   const [themeColor, setThemeColor] = useState(() => localStorage.getItem('theme-color') ?? '#c4d8c7')
+  const [draftNotificationSettings, setDraftNotificationSettings] = useState<NotificationSettings>(() => readNotificationSettings())
+  const [appliedNotificationSettings, setAppliedNotificationSettings] = useState<NotificationSettings>(() => readNotificationSettings())
+  const notificationRef = useRef<UserNotification | null>(null)
+
+  useEffect(() => {
+    notificationRef.current = new UserNotification()
+  }, [])
+
+  const notify = (title: string, message: string, tone: NotificationTone = 'info') => {
+    notificationRef.current?.show({ title, message, tone })
+  }
+
+  const buildSummary = (settings: NotificationSettings) => {
+    const selections = settings.selections.length
+      ? settings.selections.map((option) =>
+          option === 'Custom' ? `Custom (${settings.customHours} hours)` : option,
+        )
+      : []
+
+    if (!selections.length) return 'All reminders are off.'
+    return `Notifications will appear ${selections.join(', ')}.`
+  }
+
+  const toggleNotificationTiming = (option: NotificationSelection) => {
+    setDraftNotificationSettings((current) => {
+      const alreadySelected = current.selections.includes(option)
+      return {
+        ...current,
+        selections: alreadySelected
+          ? current.selections.filter((item) => item !== option)
+          : [...current.selections, option],
+      }
+    })
+  }
+
+  const handleCustomNotificationTiming = (value: string) => {
+    const hours = Number.parseFloat(value)
+    setDraftNotificationSettings((current) => ({
+      ...current,
+      customHours: Number.isFinite(hours) ? Math.max(hours, 1) : 1,
+    }))
+  }
+
+  const applyNotificationSettings = () => {
+    const next = {
+      ...draftNotificationSettings,
+      selections: draftNotificationSettings.selections.filter((option): option is NotificationSelection =>
+        notificationOptions.includes(option as NotificationSelection),
+      ),
+    }
+
+    if (next.selections.includes('Custom') && !Number.isFinite(next.customHours)) {
+      next.customHours = defaultNotificationSettings.customHours
+    }
+
+    localStorage.setItem('notification-settings', JSON.stringify(next))
+    setAppliedNotificationSettings(next)
+    notify('Notification settings applied', buildSummary(next), 'success')
+    setSettingsOpen(false)
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -91,7 +251,7 @@ function App() {
         <h1>My Calendar</h1>
       </header>
 
-      <Calendar />
+      <Calendar reminderSettings={appliedNotificationSettings} onNotify={notify} />
 
       <div className="ticks"></div>
       <section id="spacer"></section>
@@ -122,6 +282,7 @@ function App() {
             ×
           </button>
         </div>
+
         <div className="settings-option">
           <span id="theme-label">Appearance</span>
           <div className="theme-switch" role="group" aria-labelledby="theme-label">
@@ -151,6 +312,7 @@ function App() {
             </button>
           </div>
         </div>
+
         {theme === 'color' && (
           <label className="settings-option color-option" htmlFor="theme-color">
             <span>Calendar color</span>
@@ -163,6 +325,50 @@ function App() {
             />
           </label>
         )}
+
+        <div className="settings-option notification-settings">
+          <span id="notification-label">Notification timing</span>
+          <div className="notification-switch" role="group" aria-labelledby="notification-label">
+            {notificationOptions.map((option) => {
+              const isSelected = draftNotificationSettings.selections.includes(option)
+
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={isSelected}
+                  className={isSelected ? 'is-selected' : ''}
+                  onClick={() => toggleNotificationTiming(option)}
+                >
+                  <span className="notification-option-indicator" aria-hidden="true" />
+                  <span>{option}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {draftNotificationSettings.selections.includes('Custom') && (
+          <label className="settings-option custom-notification-option" htmlFor="custom-notification-timing">
+            <span>Custom alert timing (hours before event)</span>
+            <input
+              id="custom-notification-timing"
+              type="number"
+              min="1"
+              step="1"
+              value={draftNotificationSettings.customHours}
+              onChange={(event) => handleCustomNotificationTiming(event.target.value)}
+              aria-label="Choose custom reminder timing in hours before the event"
+              placeholder="e.g. 2"
+            />
+          </label>
+        )}
+
+        <div className="settings-actions">
+          <button type="button" className="settings-apply" onClick={applyNotificationSettings}>
+            Apply
+          </button>
+        </div>
       </aside>
     </>
   )
