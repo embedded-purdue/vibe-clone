@@ -5,7 +5,24 @@ type Category = 'personal' | 'work' | 'birthdays'
 type ViewMode = 'month' | 'week' | 'day'
 type ScreenMode = 'calendar' | 'tasks'
 
-type CalendarEvent = {
+/* ----- recurrence ----- */
+
+type Frequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
+
+type Recurrence = {
+  freq: Exclude<Frequency, 'none'>
+  interval: number // every N days/weeks/months/years
+  byWeekday?: number[] // weekly only: 0 = Sun … 6 = Sat
+  until?: string // inclusive end date key (YYYY-MM-DD); undefined = never ends
+}
+
+/** Fields shared by anything that can repeat. */
+type SeriesFields = {
+  recurrence?: Recurrence
+  exdates?: string[] // occurrences that were deleted individually
+}
+
+type CalendarEvent = SeriesFields & {
   id: string
   title: string
   category: Category
@@ -13,13 +30,15 @@ type CalendarEvent = {
   endTime?: string
 }
 
+/** Events are stored under the date key of their first occurrence. */
 type EventMap = Record<string, CalendarEvent[]>
 
-type Task = {
+type Task = SeriesFields & {
   id: string
   text: string
-  done: boolean
-  dateKey?: string
+  done: boolean // used for non-repeating tasks
+  doneDates?: string[] // used for repeating tasks: which occurrences are done
+  dateKey?: string // first occurrence for repeating tasks
   category?: Category
 }
 
@@ -31,7 +50,12 @@ type RenderableEntry = {
   endTime?: string
   isTask: boolean
   done?: boolean
+  recurrence?: Recurrence
+  baseKey: string // where the series is stored (first occurrence)
+  occurrenceKey: string // the day this particular occurrence is on
 }
+
+type DeleteScope = 'one' | 'following' | 'all'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const WEEKDAYS_MIN = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -59,7 +83,10 @@ type ReminderSettings = {
 function parseTimeString(time: string | undefined) {
   if (!time) return { hour: 9, minute: 0 }
   const [hours = '9', minutes = '0'] = time.split(':')
-  return { hour: Number.parseInt(hours, 10) || 9, minute: Number.parseInt(minutes, 10) || 0 }
+  const hour = Number.parseInt(hours, 10)
+  const minute = Number.parseInt(minutes, 10)
+  // Only fall back when the value is missing/invalid, so midnight (00:xx) stays 0
+  return { hour: Number.isNaN(hour) ? 9 : hour, minute: Number.isNaN(minute) ? 0 : minute }
 }
 
 function getReminderOffsets(settings: ReminderSettings) {
@@ -73,6 +100,15 @@ function getReminderOffsets(settings: ReminderSettings) {
 
   return [...new Set(offsets)]
 }
+
+const FREQ_META: Record<Recurrence['freq'], { label: string; unit: string }> = {
+  daily: { label: 'Daily', unit: 'day' },
+  weekly: { label: 'Weekly', unit: 'week' },
+  monthly: { label: 'Monthly', unit: 'month' },
+  yearly: { label: 'Annually', unit: 'year' },
+}
+
+const DAY_MS = 86_400_000
 
 function makeId() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -91,6 +127,12 @@ function toKey(date: Date) {
 function keyToDate(key: string): Date {
   const [y, m, d] = key.split('-').map(Number)
   return new Date(y, m - 1, d)
+}
+
+function addDays(key: string, amount: number) {
+  const date = keyToDate(key)
+  date.setDate(date.getDate() + amount)
+  return toKey(date)
 }
 
 function daysInMonth(year: number, month: number) {
@@ -124,6 +166,83 @@ function formatLongDate(key: string) {
     day: 'numeric',
     year: 'numeric',
   })
+}
+
+function formatShortDate(key: string) {
+  return keyToDate(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+/** Whole days from a to b (Math.round absorbs daylight-saving shifts). */
+function daysBetween(a: Date, b: Date) {
+  return Math.round((b.getTime() - a.getTime()) / DAY_MS)
+}
+
+/** Does a series that starts on baseKey have an occurrence on key? */
+function occursOn(baseKey: string, recurrence: Recurrence | undefined, exdates: string[] | undefined, key: string) {
+  if (key < baseKey) return false // YYYY-MM-DD strings compare correctly
+  if (exdates?.includes(key)) return false
+  if (!recurrence) return key === baseKey
+  if (recurrence.until && key > recurrence.until) return false
+
+  const base = keyToDate(baseKey)
+  const date = keyToDate(key)
+  const interval = Math.max(1, recurrence.interval)
+
+  if (recurrence.freq === 'daily') {
+    return daysBetween(base, date) % interval === 0
+  }
+
+  if (recurrence.freq === 'weekly') {
+    const days = recurrence.byWeekday?.length ? recurrence.byWeekday : [base.getDay()]
+    if (!days.includes(date.getDay())) return false
+    const baseWeekStart = new Date(base)
+    baseWeekStart.setDate(base.getDate() - base.getDay())
+    const weekStart = new Date(date)
+    weekStart.setDate(date.getDate() - date.getDay())
+    return (daysBetween(baseWeekStart, weekStart) / 7) % interval === 0
+  }
+
+  if (recurrence.freq === 'monthly') {
+    // Same day of month; months without that day (e.g. the 31st) are skipped, like Google Calendar.
+    if (date.getDate() !== base.getDate()) return false
+    const months = (date.getFullYear() - base.getFullYear()) * 12 + (date.getMonth() - base.getMonth())
+    return months % interval === 0
+  }
+
+  // yearly
+  if (date.getMonth() !== base.getMonth() || date.getDate() !== base.getDate()) return false
+  return (date.getFullYear() - base.getFullYear()) % interval === 0
+}
+
+/** First occurrence on/after fromKey that isn't marked done, or null if the series is over. */
+function nextOpenOccurrence(task: Task, fromKey: string, horizonDays = 1830) {
+  if (!task.dateKey) return null
+  const startKey = fromKey < task.dateKey ? task.dateKey : fromKey
+  for (let i = 0; i < horizonDays; i++) {
+    const key = addDays(startKey, i)
+    if (task.recurrence?.until && key > task.recurrence.until) return null
+    if (occursOn(task.dateKey, task.recurrence, task.exdates, key) && !task.doneDates?.includes(key)) {
+      return key
+    }
+  }
+  return null
+}
+
+function describeRecurrence(recurrence: Recurrence, baseKey: string) {
+  const { label, unit } = FREQ_META[recurrence.freq]
+  let text = recurrence.interval > 1 ? `Every ${recurrence.interval} ${unit}s` : label
+
+  if (recurrence.freq === 'weekly') {
+    const days = recurrence.byWeekday?.length ? recurrence.byWeekday : [keyToDate(baseKey).getDay()]
+    text += ` on ${[...days].sort((a, b) => a - b).map((d) => WEEKDAYS[d]).join(', ')}`
+  } else if (recurrence.freq === 'monthly') {
+    text += ` on day ${keyToDate(baseKey).getDate()}`
+  } else if (recurrence.freq === 'yearly') {
+    text += ` on ${formatShortDate(baseKey)}`
+  }
+
+  if (recurrence.until) text += `, until ${formatShortDate(recurrence.until)}`
+  return text
 }
 
 /* ---------------------------------- Mini calendar ---------------------------------- */
@@ -214,22 +333,32 @@ export default function Calendar({
   const [agendaMode, setAgendaMode] = useState<'sidebar' | 'modal' | null>(null)
   const [miniYear, setMiniYear] = useState(today.getFullYear())
   const [miniMonth, setMiniMonth] = useState(today.getMonth())
-  
+
   const [events, setEvents] = useState<EventMap>({})
   const [visible, setVisible] = useState<Record<Category, boolean>>({
     personal: true,
     work: true,
     birthdays: true,
   })
-  
+
   // Form & Edit State
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingEntry, setEditingEntry] = useState<RenderableEntry | null>(null)
+  const editingId = editingEntry?.id ?? null
   const [newTitle, setNewTitle] = useState('')
   const [newCategory, setNewCategory] = useState<Category>('personal')
   const [newType, setNewType] = useState<'event' | 'task'>('event')
   const [newTime, setNewTime] = useState('09:00')
   const [newEndTime, setNewEndTime] = useState('10:00')
-  
+
+  // Repeat form state
+  const [newFreq, setNewFreq] = useState<Frequency>('none')
+  const [newInterval, setNewInterval] = useState(1)
+  const [newWeekdays, setNewWeekdays] = useState<number[]>([])
+  const [newUntil, setNewUntil] = useState('')
+
+  // Recurring entry waiting for "this / following / all" choice
+  const [pendingDelete, setPendingDelete] = useState<RenderableEntry | null>(null)
+
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskText, setTaskText] = useState('')
   const firedReminders = useRef(new Set<string>())
@@ -245,29 +374,42 @@ export default function Calendar({
     const checkReminders = () => {
       const now = Date.now()
       const reminderOffsets = getReminderOffsets(reminderSettings)
+      if (reminderOffsets.length === 0) return
 
-      Object.entries(events).forEach(([key, dayEvents]) => {
-        dayEvents.forEach((event) => {
-          const [yearValue, monthValue, dayValue] = key.split('-').map(Number)
-          const { hour, minute } = parseTimeString(event.time)
-          const eventDate = new Date(yearValue, monthValue - 1, dayValue, hour, minute, 0, 0)
+      // Only occurrences between today and the furthest reminder offset can need a reminder now,
+      // so repeating events are checked over that window instead of forever.
+      const startKey = toKey(new Date(now))
+      const windowDays = Math.ceil(Math.max(...reminderOffsets) / DAY_MS) + 1
 
-          reminderOffsets.forEach((offset) => {
-            const reminderTime = eventDate.getTime() - offset
-            const reminderKey = `${event.id}-${offset}`
+      Object.entries(events).forEach(([baseKey, seriesEvents]) => {
+        seriesEvents.forEach((event) => {
+          for (let i = 0; i <= windowDays; i++) {
+            const occurrenceKey = addDays(startKey, i)
+            if (!occursOn(baseKey, event.recurrence, event.exdates, occurrenceKey)) continue
 
-            if (now >= reminderTime && !firedReminders.current.has(reminderKey)) {
-              firedReminders.current.add(reminderKey)
-              onNotify(
-                'Upcoming event',
-                `${event.title} starts at ${event.time ?? '9:00 AM'} on ${new Date(eventDate).toLocaleDateString(undefined, {
-                  month: 'short',
-                  day: 'numeric',
-                })}.`,
-                'info',
-              )
-            }
-          })
+            const [yearValue, monthValue, dayValue] = occurrenceKey.split('-').map(Number)
+            const { hour, minute } = parseTimeString(event.time)
+            const eventDate = new Date(yearValue, monthValue - 1, dayValue, hour, minute, 0, 0)
+            if (eventDate.getTime() <= now) continue // already started
+
+            reminderOffsets.forEach((offset) => {
+              const reminderTime = eventDate.getTime() - offset
+              // Include the date so each occurrence of a repeating event gets its own reminder
+              const reminderKey = `${event.id}-${occurrenceKey}-${offset}`
+
+              if (now >= reminderTime && !firedReminders.current.has(reminderKey)) {
+                firedReminders.current.add(reminderKey)
+                onNotify(
+                  'Upcoming event',
+                  `${event.title} starts at ${event.time ?? '9:00 AM'} on ${eventDate.toLocaleDateString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                  })}.`,
+                  'info',
+                )
+              }
+            })
+          }
         })
       })
     }
@@ -277,6 +419,9 @@ export default function Calendar({
 
     return () => window.clearInterval(intervalId)
   }, [events, reminderSettings, onNotify])
+
+  /** The date a new/edited series starts on. Editing keeps the original start date. */
+  const formBaseKey = editingEntry?.baseKey ?? selectedKey
 
   /* ----- navigation ----- */
 
@@ -339,107 +484,241 @@ export default function Calendar({
   /* ----- events & tasks logic ----- */
 
   function entriesFor(key: string): RenderableEntry[] {
-    const dayEvents = (events[key] ?? [])
-      .filter((event) => visible[event.category])
-      .map((e) => ({ ...e, isTask: false }));
-      
-    const dayTasks = tasks
-      .filter((task) => task.dateKey === key && task.category && visible[task.category])
+    const dayEvents: RenderableEntry[] = []
+    for (const [baseKey, list] of Object.entries(events)) {
+      for (const event of list) {
+        if (!visible[event.category]) continue
+        if (!occursOn(baseKey, event.recurrence, event.exdates, key)) continue
+        dayEvents.push({
+          id: event.id,
+          title: event.title,
+          category: event.category,
+          time: event.time,
+          endTime: event.endTime,
+          recurrence: event.recurrence,
+          isTask: false,
+          baseKey,
+          occurrenceKey: key,
+        })
+      }
+    }
+    // All-day first, then by start time
+    dayEvents.sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''))
+
+    const dayTasks: RenderableEntry[] = tasks
+      .filter(
+        (task) =>
+          task.dateKey &&
+          task.category &&
+          visible[task.category] &&
+          occursOn(task.dateKey, task.recurrence, task.exdates, key),
+      )
       .map((t) => ({
         id: t.id,
         title: t.text,
         category: t.category!,
         isTask: true,
-        done: t.done,
-      }));
-      
-    return [...dayEvents, ...dayTasks];
+        done: t.recurrence ? (t.doneDates ?? []).includes(key) : t.done,
+        recurrence: t.recurrence,
+        baseKey: t.dateKey!,
+        occurrenceKey: key,
+      }))
+
+    return [...dayEvents, ...dayTasks]
+  }
+
+  function resetRepeat() {
+    setNewFreq('none')
+    setNewInterval(1)
+    setNewWeekdays([])
+    setNewUntil('')
+  }
+
+  function buildRecurrence(baseKey: string): Recurrence | undefined {
+    if (newFreq === 'none') return undefined
+    return {
+      freq: newFreq,
+      interval: Math.max(1, newInterval || 1),
+      byWeekday:
+        newFreq === 'weekly'
+          ? newWeekdays.length
+            ? [...newWeekdays].sort((a, b) => a - b)
+            : [keyToDate(baseKey).getDay()]
+          : undefined,
+      until: newUntil || undefined,
+    }
+  }
+
+  function changeFreq(freq: Frequency) {
+    setNewFreq(freq)
+    if (freq === 'weekly' && newWeekdays.length === 0) {
+      setNewWeekdays([keyToDate(formBaseKey).getDay()])
+    }
+  }
+
+  function toggleWeekday(day: number) {
+    setNewWeekdays((prev) => {
+      if (prev.includes(day)) return prev.length === 1 ? prev : prev.filter((d) => d !== day)
+      return [...prev, day]
+    })
   }
 
   function startEdit(entry: RenderableEntry, openInModal: boolean) {
-    setEditingId(entry.id)
+    setEditingEntry(entry)
     setNewTitle(entry.title)
     setNewCategory(entry.category)
     setNewType(entry.isTask ? 'task' : 'event')
     setNewTime(entry.time || '09:00')
     setNewEndTime(entry.endTime || '10:00')
+    setNewFreq(entry.recurrence?.freq ?? 'none')
+    setNewInterval(entry.recurrence?.interval ?? 1)
+    setNewWeekdays(entry.recurrence?.byWeekday ?? [])
+    setNewUntil(entry.recurrence?.until ?? '')
     setAgendaMode(openInModal ? 'modal' : 'sidebar')
   }
 
   function cancelEdit() {
-    setEditingId(null)
+    setEditingEntry(null)
     setNewTitle('')
     setNewType('event')
     setNewTime('09:00')
     setNewEndTime('10:00')
+    resetRepeat()
+  }
+
+  function findEvent(id: string) {
+    return Object.values(events)
+      .flat()
+      .find((e) => e.id === id)
+  }
+
+  /** Removes an event or task (the whole series) wherever it is stored. */
+  function removeEntryEverywhere(id: string) {
+    setTasks((prev) => prev.filter((t) => t.id !== id))
+    setEvents((prev) => {
+      const next: EventMap = {}
+      for (const [key, list] of Object.entries(prev)) {
+        const remaining = list.filter((e) => e.id !== id)
+        if (remaining.length) next[key] = remaining
+      }
+      return next
+    })
+  }
+
+  /** Applies a change to the recurrence fields of the series an entry belongs to. */
+  function patchSeries(entry: RenderableEntry, patch: (item: SeriesFields) => SeriesFields) {
+    if (entry.isTask) {
+      setTasks((prev) => prev.map((t) => (t.id === entry.id ? { ...t, ...patch(t) } : t)))
+    } else {
+      setEvents((prev) => ({
+        ...prev,
+        [entry.baseKey]: (prev[entry.baseKey] ?? []).map((e) => (e.id === entry.id ? { ...e, ...patch(e) } : e)),
+      }))
+    }
   }
 
   function addEntry() {
     const title = newTitle.trim()
     if (!title) return
 
-    const isAllDay = newCategory === 'birthdays';
-    let doneState = false;
+    const isAllDay = newCategory === 'birthdays'
+    const targetKey = editingEntry ? editingEntry.baseKey : selectedKey
+    const recurrence = buildRecurrence(targetKey)
+    const id = editingId ?? makeId()
+
+    // Keep per-occurrence data (skipped dates, completed occurrences) when editing a series
+    const oldTask = editingId ? tasks.find((t) => t.id === editingId) : undefined
+    const oldEvent = editingId ? findEvent(editingId) : undefined
+    const exdates = recurrence ? (oldTask?.exdates ?? oldEvent?.exdates) : undefined
+
+    if (editingId) removeEntryEverywhere(editingId)
+
+    if (newType === 'event') {
+      const event: CalendarEvent = {
+        id,
+        title,
+        category: newCategory,
+        time: isAllDay ? undefined : newTime,
+        endTime: isAllDay ? undefined : newEndTime,
+        recurrence,
+        exdates,
+      }
+      setEvents((prev) => ({ ...prev, [targetKey]: [...(prev[targetKey] ?? []), event] }))
+    } else {
+      const task: Task = {
+        id,
+        text: title,
+        done: oldTask?.done ?? false,
+        dateKey: targetKey,
+        category: newCategory,
+        recurrence,
+        exdates,
+        doneDates: recurrence ? oldTask?.doneDates : undefined,
+      }
+      setTasks((prev) => [...prev, task])
+    }
 
     if (editingId) {
-      const existingTask = tasks.find(t => t.id === editingId)
-      if (existingTask) doneState = existingTask.done;
-      
-      setTasks((prev) => prev.filter((t) => t.id !== editingId))
-      setEvents((prev) => {
-        const next = { ...prev }
-        Object.keys(next).forEach(k => {
-          next[k] = next[k].filter(e => e.id !== editingId)
-        })
-        return next
-      })
-      
-      if (newType === 'event') {
-        const event: CalendarEvent = {
-          id: editingId,
-          title,
-          category: newCategory,
-          time: isAllDay ? undefined : newTime,
-          endTime: isAllDay ? undefined : newEndTime
-        }
-        setEvents((prev) => ({ ...prev, [selectedKey]: [...(prev[selectedKey] ?? []), event] }))
-      } else {
-        setTasks((prev) => [
-          ...prev,
-          { id: editingId, text: title, done: doneState, dateKey: selectedKey, category: newCategory },
-        ])
-      }
-      setEditingId(null)
+      cancelEdit()
       setAgendaMode(null)
     } else {
-      if (newType === 'event') {
-        const event: CalendarEvent = { 
-          id: makeId(), 
-          title, 
-          category: newCategory, 
-          time: isAllDay ? undefined : newTime,
-          endTime: isAllDay ? undefined : newEndTime
-        }
-        setEvents((prev) => ({ ...prev, [selectedKey]: [...(prev[selectedKey] ?? []), event] }))
-      } else {
-        setTasks((prev) => [
-          ...prev,
-          { id: makeId(), text: title, done: false, dateKey: selectedKey, category: newCategory },
-        ])
-      }
+      setNewTitle('')
+      resetRepeat()
     }
-    
-    setNewTitle('')
   }
 
-  function deleteEvent(key: string, id: string) {
-    setEvents((prev) => {
-      const remaining = (prev[key] ?? []).filter((event) => event.id !== id)
-      const next = { ...prev }
-      if (remaining.length) next[key] = remaining
-      else delete next[key]
-      return next
-    })
+  function deleteEntry(entry: RenderableEntry, scope: DeleteScope) {
+    const deletesWholeSeries =
+      scope === 'all' || !entry.recurrence || (scope === 'following' && entry.occurrenceKey === entry.baseKey)
+
+    if (deletesWholeSeries) {
+      removeEntryEverywhere(entry.id)
+      return
+    }
+
+    const key = entry.occurrenceKey
+    if (scope === 'one') {
+      patchSeries(entry, (item) => ({ exdates: [...(item.exdates ?? []), key] }))
+    } else {
+      // "This and following": end the series the day before this occurrence
+      const until = addDays(key, -1)
+      patchSeries(entry, (item) => (item.recurrence ? { recurrence: { ...item.recurrence, until } } : {}))
+    }
+  }
+
+  /** Non-repeating entries delete right away; repeating ones ask which occurrences first. */
+  function requestDelete(entry: RenderableEntry) {
+    if (entry.recurrence) setPendingDelete(entry)
+    else deleteEntry(entry, 'all')
+  }
+
+  function confirmDelete(scope: DeleteScope) {
+    if (!pendingDelete) return
+    deleteEntry(pendingDelete, scope)
+    if (editingId === pendingDelete.id) {
+      cancelEdit()
+      setAgendaMode(null)
+    }
+    setPendingDelete(null)
+  }
+
+  /** Toggles a task; for repeating tasks only the given occurrence is toggled. */
+  function toggleTaskDone(id: string, occurrenceKey?: string) {
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== id) return t
+        if (t.recurrence && occurrenceKey) {
+          const doneDates = t.doneDates ?? []
+          return {
+            ...t,
+            doneDates: doneDates.includes(occurrenceKey)
+              ? doneDates.filter((d) => d !== occurrenceKey)
+              : [...doneDates, occurrenceKey],
+          }
+        }
+        return { ...t, done: !t.done }
+      }),
+    )
   }
 
   function addTask() {
@@ -452,42 +731,39 @@ export default function Calendar({
   function removeTask(task: Task) {
     setTasks((prev) => prev.filter((t) => t.id !== task.id))
   }
-  
-  function removeTaskById(id: string) {
-    setTasks((prev) => prev.filter((t) => t.id !== id))
-  }
 
   function renderChip(entry: RenderableEntry, cellKey: string) {
-    const timeDisplay = entry.time 
-      ? (entry.endTime ? `${entry.time} - ${entry.endTime}` : entry.time) 
-      : '';
-      
+    const timeDisplay = entry.time ? (entry.endTime ? `${entry.time} - ${entry.endTime}` : entry.time) : ''
+
     return (
       <span
         key={entry.id}
         className={`event-chip ${entry.done ? 'is-done' : ''}`}
         style={{ backgroundColor: CATEGORY_META[entry.category].color }}
-        title={`${timeDisplay ? timeDisplay + ' - ' : ''}${entry.title}`}
+        title={`${timeDisplay ? timeDisplay + ' - ' : ''}${entry.title}${
+          entry.recurrence ? ` (${describeRecurrence(entry.recurrence, entry.baseKey)})` : ''
+        }`}
         onClick={(e) => {
-          e.stopPropagation();
-          selectDay(cellKey);
-          startEdit(entry, true);
+          e.stopPropagation()
+          selectDay(cellKey)
+          startEdit(entry, true)
         }}
       >
         <span className="event-chip-content">
-          {timeDisplay && <strong style={{marginRight: '4px'}}>{timeDisplay}</strong>}
+          {entry.recurrence && (
+            <span className="repeat-badge" aria-label="Repeats">
+              ↻
+            </span>
+          )}
+          {timeDisplay && <strong style={{ marginRight: '4px' }}>{timeDisplay}</strong>}
           {entry.title}
         </span>
         <button
           type="button"
           className="event-chip-delete"
           onClick={(e) => {
-            e.stopPropagation();
-            if (entry.isTask) {
-              removeTaskById(entry.id);
-            } else {
-              deleteEvent(cellKey, entry.id);
-            }
+            e.stopPropagation()
+            requestDelete(entry)
           }}
           title="Delete"
         >
@@ -528,7 +804,7 @@ export default function Calendar({
                 onDoubleClick={() => openDayView(cell.key)}
               >
                 <span className="cell-day">{cell.day}</span>
-                <span className="cell-events">{entriesFor(cell.key).map(entry => renderChip(entry, cell.key))}</span>
+                <span className="cell-events">{entriesFor(cell.key).map((entry) => renderChip(entry, cell.key))}</span>
               </button>
             ),
           )}
@@ -561,7 +837,11 @@ export default function Calendar({
                 <strong>{day}</strong>
               </span>
               <span className="week-day-events">
-                {dayEntries.length ? dayEntries.map(entry => renderChip(entry, key)) : <span className="week-day-empty">No events</span>}
+                {dayEntries.length ? (
+                  dayEntries.map((entry) => renderChip(entry, key))
+                ) : (
+                  <span className="week-day-empty">No events</span>
+                )}
               </span>
             </button>
           )
@@ -581,30 +861,50 @@ export default function Calendar({
         ) : (
           <ul className="day-view-list">
             {dayEntries.map((entry) => {
-              const timeDisplay = entry.time 
-                ? (entry.endTime ? `${entry.time} - ${entry.endTime}` : entry.time) 
-                : '';
-                
+              const timeDisplay = entry.time
+                ? entry.endTime
+                  ? `${entry.time} - ${entry.endTime}`
+                  : entry.time
+                : ''
+
               return (
                 <li
                   key={entry.id}
                   className={`day-event ${entry.done ? 'is-done' : ''}`}
                   style={{ borderLeftColor: CATEGORY_META[entry.category].color }}
                 >
+                  {entry.isTask && (
+                    <input
+                      type="checkbox"
+                      className="entry-check"
+                      checked={!!entry.done}
+                      onChange={() => toggleTaskDone(entry.id, entry.occurrenceKey)}
+                      aria-label={`Mark ${entry.title} done`}
+                    />
+                  )}
                   <span className="day-event-info">
                     <span className="day-event-title">{entry.title}</span>
                     <span className="day-event-category">
-                      {timeDisplay && <strong style={{marginRight: '6px'}}>{timeDisplay}</strong>}
-                      {entry.isTask ? `Task • ${CATEGORY_META[entry.category].label}` : CATEGORY_META[entry.category].label}
+                      {timeDisplay && <strong style={{ marginRight: '6px' }}>{timeDisplay}</strong>}
+                      {entry.isTask
+                        ? `Task • ${CATEGORY_META[entry.category].label}`
+                        : CATEGORY_META[entry.category].label}
                     </span>
+                    {entry.recurrence && (
+                      <span className="day-event-repeat">
+                        ↻ {describeRecurrence(entry.recurrence, entry.baseKey)}
+                      </span>
+                    )}
                   </span>
                   <div className="day-event-actions">
-                    <button type="button" className="edit-btn" onClick={() => startEdit(entry, true)}>Edit</button>
+                    <button type="button" className="edit-btn" onClick={() => startEdit(entry, true)}>
+                      Edit
+                    </button>
                     <button
                       type="button"
                       className="delete-btn"
                       aria-label={`Remove ${entry.title}`}
-                      onClick={() => entry.isTask ? removeTaskById(entry.id) : deleteEvent(key, entry.id)}
+                      onClick={() => requestDelete(entry)}
                     >
                       Delete
                     </button>
@@ -619,7 +919,20 @@ export default function Calendar({
   }
 
   function renderTasks() {
-    const remaining = tasks.filter((task) => !task.done).length
+    // Repeating tasks show their next open occurrence; they count as remaining until the series ends.
+    const rows = tasks.map((task) => {
+      const recurring = !!(task.recurrence && task.dateKey)
+      const nextKey = recurring ? nextOpenOccurrence(task, todayKey) : null
+      return {
+        task,
+        recurring,
+        nextKey,
+        shownKey: recurring ? nextKey : task.dateKey,
+        checked: recurring ? nextKey === null : task.done,
+      }
+    })
+    const remaining = rows.filter((row) => !row.checked).length
+
     return (
       <div className="task-view">
         <form
@@ -645,24 +958,33 @@ export default function Calendar({
         ) : (
           <>
             <ul className="task-list">
-              {tasks.map((task) => (
-                <li key={task.id} className={'task-item' + (task.done ? ' is-done' : '')}>
+              {rows.map(({ task, recurring, nextKey, shownKey, checked }) => (
+                <li key={task.id} className={'task-item' + (checked ? ' is-done' : '')}>
                   <label>
                     <input
                       type="checkbox"
-                      checked={task.done}
+                      checked={checked}
+                      disabled={recurring && nextKey === null}
                       onChange={() =>
-                        setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, done: !t.done } : t)))
+                        recurring ? nextKey && toggleTaskDone(task.id, nextKey) : toggleTaskDone(task.id)
                       }
+                      title={recurring && nextKey ? `Complete the ${formatShortDate(nextKey)} occurrence` : undefined}
                     />
-                    <span>{task.text}</span>
+                    <span>
+                      {task.text}
+                      {recurring && task.recurrence && (
+                        <span className="repeat-summary">
+                          ↻ {describeRecurrence(task.recurrence, task.dateKey!)}
+                        </span>
+                      )}
+                    </span>
                   </label>
-                  {task.dateKey && (
+                  {shownKey && (
                     <button
                       type="button"
                       className="task-meta"
                       title="Open in day view"
-                      onClick={() => openDayView(task.dateKey!)}
+                      onClick={() => openDayView(shownKey)}
                     >
                       {task.category && (
                         <span
@@ -670,7 +992,8 @@ export default function Calendar({
                           style={{ backgroundColor: CATEGORY_META[task.category].color }}
                         />
                       )}
-                      {keyToDate(task.dateKey).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                      {recurring ? 'Next: ' : ''}
+                      {formatShortDate(shownKey)}
                     </button>
                   )}
                   <button
@@ -717,19 +1040,38 @@ export default function Calendar({
           {agendaEntries.map((entry) => (
             <li key={entry.id}>
               <span className={`agenda-item ${entry.done ? 'is-done' : ''}`}>
-                <span
-                  className="agenda-dot"
-                  style={{ backgroundColor: CATEGORY_META[entry.category].color }}
-                />
+                {entry.isTask ? (
+                  <input
+                    type="checkbox"
+                    className="entry-check"
+                    checked={!!entry.done}
+                    onChange={() => toggleTaskDone(entry.id, entry.occurrenceKey)}
+                    aria-label={`Mark ${entry.title} done`}
+                    style={{ accentColor: CATEGORY_META[entry.category].color }}
+                  />
+                ) : (
+                  <span className="agenda-dot" style={{ backgroundColor: CATEGORY_META[entry.category].color }} />
+                )}
                 {entry.title}
+                {entry.recurrence && (
+                  <span
+                    className="repeat-badge"
+                    title={describeRecurrence(entry.recurrence, entry.baseKey)}
+                    aria-label="Repeats"
+                  >
+                    ↻
+                  </span>
+                )}
               </span>
               <div className="day-event-actions">
-                <button type="button" className="edit-btn" onClick={() => startEdit(entry, agendaMode === 'modal')}>Edit</button>
+                <button type="button" className="edit-btn" onClick={() => startEdit(entry, agendaMode === 'modal')}>
+                  Edit
+                </button>
                 <button
                   type="button"
                   className="delete-btn"
                   aria-label={`Remove ${entry.title}`}
-                  onClick={() => entry.isTask ? removeTaskById(entry.id) : deleteEvent(selectedKey, entry.id)}
+                  onClick={() => requestDelete(entry)}
                 >
                   Delete
                 </button>
@@ -753,20 +1095,12 @@ export default function Calendar({
           aria-label="Event title"
           autoFocus
         />
-        
+
         <div className="type-toggle">
-          <button 
-            type="button" 
-            className={newType === 'event' ? 'is-active' : ''} 
-            onClick={() => setNewType('event')}
-          >
+          <button type="button" className={newType === 'event' ? 'is-active' : ''} onClick={() => setNewType('event')}>
             Event
           </button>
-          <button 
-            type="button" 
-            className={newType === 'task' ? 'is-active' : ''} 
-            onClick={() => setNewType('task')}
-          >
+          <button type="button" className={newType === 'task' ? 'is-active' : ''} onClick={() => setNewType('task')}>
             Task
           </button>
         </div>
@@ -790,11 +1124,86 @@ export default function Calendar({
             />
           </div>
         )}
-        
+
+        <div className="repeat-section">
+          <select value={newFreq} onChange={(e) => changeFreq(e.target.value as Frequency)} aria-label="Repeat">
+            <option value="none">Does not repeat</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly (on day {keyToDate(formBaseKey).getDate()})</option>
+            <option value="yearly">Annually (on {formatShortDate(formBaseKey)})</option>
+          </select>
+
+          {newFreq !== 'none' && (
+            <>
+              <div className="repeat-row">
+                <span>Every</span>
+                <input
+                  type="number"
+                  className="repeat-interval"
+                  min={1}
+                  max={99}
+                  value={newInterval}
+                  onChange={(e) => {
+                    const n = parseInt(e.target.value, 10)
+                    setNewInterval(Number.isNaN(n) ? 1 : Math.min(99, Math.max(1, n)))
+                  }}
+                  aria-label="Repeat interval"
+                />
+                <span>
+                  {FREQ_META[newFreq].unit}
+                  {newInterval === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              {newFreq === 'weekly' && (
+                <div className="weekday-picker" role="group" aria-label="Repeat on">
+                  {WEEKDAYS_MIN.map((label, day) => (
+                    <button
+                      type="button"
+                      key={day}
+                      className={'weekday-btn' + (newWeekdays.includes(day) ? ' is-active' : '')}
+                      aria-pressed={newWeekdays.includes(day)}
+                      aria-label={WEEKDAYS[day]}
+                      onClick={() => toggleWeekday(day)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="repeat-row">
+                <span>Ends</span>
+                <input
+                  type="date"
+                  className="repeat-until"
+                  value={newUntil}
+                  min={formBaseKey}
+                  onChange={(e) => setNewUntil(e.target.value)}
+                  aria-label="Repeat until"
+                />
+                {newUntil ? (
+                  <button type="button" className="link-btn" onClick={() => setNewUntil('')}>
+                    Never
+                  </button>
+                ) : (
+                  <span className="repeat-hint">Never</span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
         <div className="agenda-form-row">
           <select
             value={newCategory}
-            onChange={(e) => setNewCategory(e.target.value as Category)}
+            onChange={(e) => {
+              const category = e.target.value as Category
+              setNewCategory(category)
+              // Birthdays default to repeating every year on new entries
+              if (category === 'birthdays' && !editingEntry && newFreq === 'none') setNewFreq('yearly')
+            }}
             aria-label="Calendar category"
           >
             {CATEGORIES.map((category) => (
@@ -804,18 +1213,18 @@ export default function Calendar({
             ))}
           </select>
           <div className="form-actions">
-            {editingId && (
+            {editingEntry && (
               <button
                 type="button"
                 className="delete-entry-btn"
                 onClick={() => {
-                  if (newType === 'task') {
-                    removeTaskById(editingId);
+                  if (editingEntry.recurrence) {
+                    setPendingDelete(editingEntry)
                   } else {
-                    deleteEvent(selectedKey, editingId);
+                    deleteEntry(editingEntry, 'all')
+                    cancelEdit()
+                    setAgendaMode(null)
                   }
-                  cancelEdit();
-                  setAgendaMode(null);
                 }}
               >
                 Delete
@@ -833,6 +1242,7 @@ export default function Calendar({
             </div>
           </div>
         </div>
+        {editingEntry?.recurrence && <p className="repeat-hint">Changes apply to every occurrence.</p>}
       </form>
     </div>
   )
@@ -842,11 +1252,11 @@ export default function Calendar({
   return (
     <div className="calendar-app">
       <aside className="calendar-sidebar">
-        <button 
-          type="button" 
-          className="create-btn" 
+        <button
+          type="button"
+          className="create-btn"
           onClick={() => {
-            if (agendaMode !== 'sidebar') cancelEdit();
+            if (agendaMode !== 'sidebar') cancelEdit()
             setAgendaMode(agendaMode === 'sidebar' ? null : 'sidebar')
           }}
         >
@@ -942,8 +1352,40 @@ export default function Calendar({
       </div>
 
       {agendaMode === 'modal' && (
-        <div className="agenda-overlay" onClick={() => { setAgendaMode(null); cancelEdit(); }}>
+        <div
+          className="agenda-overlay"
+          onClick={() => {
+            setAgendaMode(null)
+            cancelEdit()
+          }}
+        >
           {agendaContent}
+        </div>
+      )}
+
+      {pendingDelete && (
+        <div className="agenda-overlay recur-overlay" onClick={() => setPendingDelete(null)}>
+          <div className="recur-dialog" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete repeating {pendingDelete.isTask ? 'task' : 'event'}</h3>
+            <p>
+              “{pendingDelete.title}” —{' '}
+              {pendingDelete.recurrence && describeRecurrence(pendingDelete.recurrence, pendingDelete.baseKey)}
+            </p>
+            <div className="recur-dialog-actions">
+              <button type="button" onClick={() => confirmDelete('one')}>
+                This occurrence ({formatShortDate(pendingDelete.occurrenceKey)})
+              </button>
+              <button type="button" onClick={() => confirmDelete('following')}>
+                This and following
+              </button>
+              <button type="button" onClick={() => confirmDelete('all')}>
+                All occurrences
+              </button>
+              <button type="button" className="cancel-btn" onClick={() => setPendingDelete(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
