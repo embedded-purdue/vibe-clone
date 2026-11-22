@@ -161,3 +161,10 @@ Interactive OpenAPI Swagger documentation will be available at:
 npm install
 npm run dev
 ```
+
+### Importing a syllabus into the calendar
+Run the backend (port 8000) and the frontend together, then click **Import syllabus** in the calendar sidebar.
+The Vite dev server proxies `/api` to `http://localhost:8000`; set `VITE_API_BASE` to point elsewhere.
+Dated items are pre-selected as calendar events; policies and items with unclear dates are listed as tasks and left unselected.
+The built-in agent is rule-based and fills in default times, so check the review list before adding.
+`npm test` runs the frontend mapping tests.

@@ -10,4 +10,8 @@ export default defineConfig({
       presets: [reactCompilerPreset()]
     }),
   ],
+  server: {
+    // Forward API calls to the FastAPI backend (uvicorn app.main:app --port 8000)
+    proxy: { '/api': 'http://localhost:8000' },
+  },
 })

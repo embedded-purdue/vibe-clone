@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './Calendar.css'
+import SyllabusImport from './SyllabusImport.tsx'
+import type { ImportItem } from './syllabusMap.ts'
 
 type Category = 'personal' | 'work' | 'birthdays'
 type ViewMode = 'month' | 'week' | 'day'
@@ -335,6 +337,7 @@ export default function Calendar({
   const [miniMonth, setMiniMonth] = useState(today.getMonth())
 
   const [events, setEvents] = useState<EventMap>({})
+  const [importOpen, setImportOpen] = useState(false)
   const [visible, setVisible] = useState<Record<Category, boolean>>({
     personal: true,
     work: true,
@@ -726,6 +729,35 @@ export default function Calendar({
     if (!text) return
     setTasks((prev) => [...prev, { id: makeId(), text, done: false }])
     setTaskText('')
+  }
+
+  function addImported(items: ImportItem[]) {
+    const newEvents = items.filter((item) => item.kind === 'event' && item.dateKey)
+    const newTasks = items.filter((item) => item.kind === 'task')
+    if (newEvents.length > 0) {
+      setEvents((prev) => {
+        const next = { ...prev }
+        for (const item of newEvents) {
+          const key = item.dateKey as string
+          const event: CalendarEvent = {
+            id: makeId(),
+            title: item.title,
+            category: 'work',
+            time: item.time,
+            endTime: item.endTime,
+          }
+          next[key] = [...(next[key] ?? []), event]
+        }
+        return next
+      })
+    }
+    if (newTasks.length > 0) {
+      setTasks((prev) => [
+        ...prev,
+        ...newTasks.map((item): Task => ({ id: makeId(), text: item.title, done: false, category: 'work' })),
+      ])
+    }
+    onNotify?.('Syllabus imported', `Added ${newEvents.length} event(s) and ${newTasks.length} task(s).`, 'success')
   }
 
   function removeTask(task: Task) {
@@ -1262,6 +1294,9 @@ export default function Calendar({
         >
           + Create
         </button>
+        <button type="button" className="create-btn import-btn" onClick={() => setImportOpen(true)}>
+          Import syllabus
+        </button>
 
         {agendaMode === 'sidebar' && agendaContent}
 
@@ -1362,6 +1397,8 @@ export default function Calendar({
           {agendaContent}
         </div>
       )}
+
+      {importOpen && <SyllabusImport onAdd={addImported} onClose={() => setImportOpen(false)} />}
 
       {pendingDelete && (
         <div className="agenda-overlay recur-overlay" onClick={() => setPendingDelete(null)}>
