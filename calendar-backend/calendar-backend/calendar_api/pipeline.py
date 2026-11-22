@@ -44,6 +44,13 @@ class Organizer(Protocol):
     def organize(self, events: list[Event]) -> list[Event]: ...
 
 
+def _parse_clock(value: str) -> time:
+    # Python 3.14's time.fromisoformat accepts "24:00"; reject it explicitly.
+    if value.startswith("24"):
+        raise ValueError("Invalid time")
+    return time.fromisoformat(value)
+
+
 def validate_events(events: list[Event]) -> list[Event]:
     if not isinstance(events, list) or len(events) > 2000:
         raise ValueError("Expected at most 2000 events")
@@ -63,7 +70,7 @@ def validate_events(events: list[Event]) -> list[Event]:
         if event.time is not None:
             if event.date is None or not isinstance(event.time, str) or not re.fullmatch(r"\d{2}:\d{2}", event.time):
                 raise ValueError("Invalid time format")
-            time.fromisoformat(event.time)
+            _parse_clock(event.time)
         if event.location is not None and (not isinstance(event.location, str) or len(event.location) > 500):
             raise ValueError("Invalid location")
     return events
@@ -103,7 +110,7 @@ class DemoReader:
             clock = re.search(r"\b\d{2}:\d{2}\b", line)
             if clock:
                 try:
-                    time.fromisoformat(clock.group())
+                    _parse_clock(clock.group())
                 except ValueError:
                     raise ApiError(422, "invalid_time", "Document contains an invalid time.") from None
             location = line.split(" @ ", 1)[1].strip() if " @ " in line else None
