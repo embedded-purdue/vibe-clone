@@ -1,0 +1,1173 @@
+.calendar-app {
+  display: flex;
+  gap: 24px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 32px 20px;
+  align-items: flex-start;
+}
+
+.calendar {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+/* =========================
+   LEFT SIDEBAR
+   ========================= */
+
+.calendar-sidebar {
+  width: 220px;
+  box-sizing: border-box;
+}
+
+.create-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 20px;
+}
+
+.create-btn:hover {
+  border-color: var(--accent);
+}
+
+/* =========================
+   MINI CALENDAR
+   ========================= */
+
+.mini-calendar {
+  width: 100%;
+  margin-bottom: 24px;
+}
+
+.mini-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  color: var(--text-h);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mini-nav {
+  display: flex;
+  gap: 2px;
+}
+
+.mini-nav button {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-h);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.mini-nav button:hover {
+  background: var(--code-bg);
+}
+
+.mini-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 4px;
+}
+
+.mini-weekdays span {
+  text-align: center;
+  font-size: 10px;
+  color: var(--text);
+}
+
+.mini-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.mini-cell {
+  border: none;
+  background: none;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--text-h);
+}
+
+.mini-cell:hover {
+  background: var(--code-bg);
+}
+
+.mini-cell.empty {
+  cursor: default;
+}
+
+.mini-cell.is-today {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.mini-cell.is-selected {
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* =========================
+   MAIN CALENDAR GRID
+   ========================= */
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 6px;
+}
+
+.calendar-weekdays span {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text);
+  padding: 4px 0;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: minmax(110px, 1fr); 
+  gap: 6px;
+}
+
+.calendar-cell {
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text-h);
+  transition: background 0.2s;
+  overflow: hidden;
+}
+
+.calendar-cell:not(.empty):hover {
+  background: var(--code-bg);
+}
+
+.calendar-cell.is-selected:not(.empty) {
+  background: var(--code-bg);
+}
+
+.calendar-cell.empty {
+  cursor: default;
+}
+
+.cell-day {
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  align-self: flex-start;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.calendar-cell.is-today .cell-day {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  margin-top: -4px;
+  margin-left: -4px;
+}
+
+.cell-events {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.cell-events::-webkit-scrollbar {
+  width: 4px;
+}
+
+.cell-events::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+/* CHIP & DELETE BUTTON LOGIC */
+.event-chip {
+  font-size: 9px;
+  color: #fff;
+  padding: 1px 4px;
+  border-radius: 4px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.event-chip-content {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.event-chip-delete {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s;
+  flex-shrink: 0;
+}
+
+.event-chip:hover .event-chip-delete {
+  opacity: 0.8;
+}
+
+.event-chip-delete:hover {
+  opacity: 1 !important;
+  transform: scale(1.1);
+}
+
+.event-chip.is-done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+/* Sidebar lists */
+.sidebar-section h4 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text);
+  margin: 0 0 8px 2px;
+}
+
+.category-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.category-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+@media (max-width: 780px) {
+  .calendar-app {
+    flex-direction: column;
+    padding: 20px 16px;
+  }
+
+  .calendar-sidebar {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .mini-calendar {
+    width: 200px;
+  }
+}
+
+/* Header actions: view switch + tasks toggle */
+.calendar-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.calendar-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--code-bg);
+}
+
+.view-switch button,
+.task-list-toggle {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.view-switch button.is-active,
+.task-list-toggle.is-active {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--text-h);
+}
+
+.task-list-toggle {
+  border-color: var(--border);
+  background: var(--bg);
+}
+
+/* Week view */
+.week-view {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-height: 360px;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+.week-day {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px 7px;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg);
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.week-day.is-selected {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.week-day.is-today .week-day-heading strong,
+.day-view h3 {
+  color: var(--accent);
+}
+
+.week-day-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.week-day-heading strong {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+
+.week-day:hover {
+  background: var(--code-bg);
+}
+
+.week-day-heading strong {
+  border-radius: 50%;
+  font-size: 1rem;
+  color: var(--text-h);
+}
+
+.week-day.is-today .week-day-heading strong {
+  background: var(--accent-bg);
+}
+
+.week-day-events {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.week-day .event-chip {
+  font-size: 11px;
+  padding: 3px 6px;
+}
+
+.week-day-empty {
+  font-size: 11px;
+  color: var(--text);
+  opacity: 0.6;
+  text-align: center;
+}
+
+/* Day view */
+.day-view {
+  min-height: 360px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.day-view h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.day-view:not(.is-today) h3 {
+  color: var(--text-h);
+}
+
+.day-view-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.day-event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font-size: 14px;
+}
+
+.day-event-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.day-event-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day-event-category {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.day-view-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* Task view */
+.task-view {
+  max-width: 560px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.task-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.task-form input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 13px;
+}
+
+.task-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.task-form button {
+  font-family: var(--mono);
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid transparent;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color 0.2s;
+}
+
+.task-form button:hover:not(:disabled) {
+  border-color: var(--accent-border);
+}
+
+.task-form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.task-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.task-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  font-size: 14px;
+  color: var(--text-h);
+}
+
+.task-item label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.task-item label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-item.is-done label span {
+  text-decoration: line-through;
+  color: var(--text);
+}
+
+.task-item label {
+  flex: 1;
+}
+
+.task-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.task-meta:hover {
+  color: var(--accent);
+}
+
+.task-empty,
+.task-summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* =========================================================================
+   AGENDA MODAL & EDITING STYLES
+   ========================================================================= */
+
+.calendar-sidebar .calendar-agenda {
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+}
+
+.agenda-overlay .calendar-agenda {
+  border-radius: 12px;
+  padding: 20px;
+  width: 340px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  z-index: 100;
+}
+
+.agenda-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 99;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(2px);
+}
+
+.agenda-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.calendar-agenda h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-h);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* Keep the date on one line in the narrow sidebar version */
+.calendar-sidebar .agenda-header h3 {
+  font-size: 11px;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agenda-close {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.agenda-close:hover {
+  color: var(--accent);
+}
+
+.agenda-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.agenda-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agenda-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-h);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agenda-item.is-done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.agenda-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.day-event-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.delete-btn {
+  font-size: 11px;
+  color: var(--text);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.delete-btn:hover {
+  text-decoration: underline;
+  color: #ff6b6b;
+}
+
+.edit-btn {
+  font-size: 11px;
+  color: var(--text);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.edit-btn:hover {
+  text-decoration: underline;
+  color: var(--text-h);
+}
+
+/* NEW TYPE & TIME STYLES */
+.type-toggle {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.type-toggle button {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 16px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.type-toggle button.is-active {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.agenda-form-row.time-row {
+  margin-top: 0;
+  margin-bottom: 8px;
+  flex-wrap: nowrap;
+}
+
+.agenda-form .time-row .time-input {
+  min-width: 0;
+}
+
+.agenda-form .time-input {
+  width: 90px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.time-input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+.time-input::-webkit-inner-spin-button {
+  display: none;
+}
+
+/* NAVIGATION FIX */
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 20px;
+}
+
+.calendar-nav h2 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--text-h);
+  min-width: auto;
+}
+
+.nav-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-controls button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-h);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.nav-controls button:hover {
+  background: var(--code-bg);
+}
+
+.agenda-form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.agenda-form select {
+  flex: 1 1 100px;
+  min-width: 100px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--code-bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 12px;
+}
+
+.agenda-form select option {
+  background-color: var(--bg);
+  color: var(--text-h);
+}
+
+/* Form Layout Fix */
+.form-actions {
+  display: flex;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* While editing (Delete/Cancel/Update), actions get their own full-width row */
+.form-actions:has(.delete-entry-btn) {
+  flex: 1 1 100%;
+}
+
+.form-actions-right {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.agenda-form button[type='submit'] {
+  font-family: var(--mono);
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid transparent;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color 0.2s;
+}
+
+.agenda-form button[type='submit']:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.agenda-form button[type='submit']:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.agenda-form .cancel-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.agenda-form .cancel-btn:hover {
+  background: var(--code-bg);
+  border-color: var(--text);
+}
+
+/* Delete Button Specific */
+.agenda-form .delete-entry-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: #ff6b6b;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.agenda-form .delete-entry-btn:hover {
+  background: var(--code-bg);
+  border-color: #ff6b6b;
+}
+/* =========================================================================
+   REPEATING EVENTS & TASKS
+   ========================================================================= */
+
+.repeat-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.repeat-section select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.repeat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.repeat-interval,
+.repeat-until {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 12px;
+}
+
+.repeat-interval {
+  width: 52px;
+  box-sizing: border-box;
+}
+
+.repeat-until {
+  min-width: 0;
+  flex: 1;
+}
+
+.weekday-picker {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.weekday-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.weekday-btn:hover {
+  border-color: var(--accent-border);
+}
+
+.weekday-btn.is-active {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.repeat-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text);
+  opacity: 0.8;
+}
+
+.agenda-form > .repeat-hint {
+  margin-top: 8px;
+}
+
+/* ↻ icon on chips and agenda items */
+.repeat-badge {
+  display: inline-block;
+  margin-right: 3px;
+  opacity: 0.85;
+}
+
+.agenda-item .repeat-badge {
+  margin: 0 0 0 2px;
+  color: var(--text);
+}
+
+.day-event-repeat,
+.repeat-summary {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.repeat-summary {
+  margin-top: 2px;
+}
+
+/* the task list truncates label spans; keep the summary on its own line */
+.task-item label > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.entry-check {
+  margin: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.day-event .entry-check {
+  margin-right: -4px;
+}
+
+.day-event-info {
+  flex: 1;
+}
+
+/* "Delete repeating event" dialog — above the agenda modal (z-index 99/100) */
+.recur-overlay {
+  z-index: 110;
+}
+
+.recur-dialog {
+  width: min(320px, 90vw);
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.recur-dialog h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.recur-dialog p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.recur-dialog-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recur-dialog-actions button {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.recur-dialog-actions button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.recur-dialog-actions .cancel-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+}
