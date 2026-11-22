@@ -1,0 +1,5 @@
+pdfplumber
+pypdfium2
+python-docx
+pytesseract
+pillow
