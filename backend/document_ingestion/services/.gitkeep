@@ -1,0 +1,25 @@
+# =============================================================================
+# services/ — Business Logic Layer
+# =============================================================================
+#
+# What goes in this folder?
+#   The "brains" of the application live here. Services contain the actual
+#   logic that does real work — things the routes call after receiving a request.
+#
+#   Example files you might create here later:
+#     parser.py       — reads PDFs, images, or text files and pulls out text
+#     extractor.py    — sends text to an AI/LLM to find calendar events
+#     file_handler.py — saves uploaded files, validates their type/size, etc.
+#
+# Why separate services from routes?
+#   Routes should be thin — they just receive a request and return a response.
+#   The heavy lifting (parsing a PDF, calling an AI API) belongs in services.
+#   This separation makes code much easier to test and reuse.
+#
+#   For example, a service function `parse_pdf(file)` can be called from
+#   multiple routes without duplicating code.
+#
+# This .gitkeep file exists only to make Git track this empty folder.
+# Delete it once you add real files here.
+# =============================================================================
+
