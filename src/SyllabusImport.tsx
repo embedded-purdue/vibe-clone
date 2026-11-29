@@ -69,18 +69,20 @@ export default function SyllabusImport({
   const [items, setItems] = useState<ImportItem[] | null>(null)
   const [source, setSource] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [status, setStatus] = useState('Reading document…')
 
   async function handleFile(file: File | undefined) {
     if (!file) return
     setBusy(true)
     setError(null)
+    setStatus('Reading document…')
     try {
       const ai = activeProvider(loadAiSettings())
       let result: PipelineResult | undefined
       let aiFailure: string | null = null
       if (ai) {
         try {
-          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file), todayIso())
+          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file), todayIso(), undefined, setStatus)
           setSource(`${providerInfo(ai.id).label} (${ai.config.model})`)
         } catch (err) {
           aiFailure = `AI extraction failed: ${err instanceof Error ? err.message : 'unknown error'}`
@@ -120,7 +122,7 @@ export default function SyllabusImport({
               disabled={busy}
               onChange={(e) => void handleFile(e.target.files?.[0])}
             />
-            {busy && <p role="status">Reading document…</p>}
+            {busy && <p role="status">{status}</p>}
           </>
         )}
 

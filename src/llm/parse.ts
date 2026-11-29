@@ -2,8 +2,11 @@ import type { PipelineResult } from '../syllabusMap.ts'
 
 const EVENT_TYPES = new Set(['assignment', 'exam', 'quiz', 'project', 'reading', 'lecture', 'office_hours', 'other'])
 
+/** Non-empty trimmed string, treating "null"/"none"/"n/a" written out by small models as missing. */
 function str(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  return text && !/^(null|none|n\/a|unknown)$/i.test(text) ? text : undefined
 }
 
 /** Pull the first top-level JSON object out of a model reply (tolerates fences and chatter). */

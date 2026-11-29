@@ -1,5 +1,6 @@
 import type { PipelineResult } from '../syllabusMap.ts'
 import { buildUserMessage, SYSTEM_PROMPT } from './prompt.ts'
+import { analyzeInBrowser, type StatusFn } from './browserModel.ts'
 import { parseLlmReply } from './parse.ts'
 import { buildRequest, extractReply, providerInfo, type ProviderConfig, type ProviderId } from './providers.ts'
 
@@ -51,8 +52,10 @@ export async function analyzeWithLlm(
   text: string,
   referenceDate: string,
   fetchFn?: FetchFn,
+  onStatus?: StatusFn,
 ): Promise<PipelineResult> {
   if (!text.trim()) throw new Error('The document has no readable text.')
+  if (id === 'browser') return analyzeInBrowser(config.model, text, referenceDate, onStatus)
   if (text.length > MAX_DOCUMENT_CHARS) {
     throw new Error(`The document is too long for one request (${text.length.toLocaleString()} characters; limit ${MAX_DOCUMENT_CHARS.toLocaleString()}).`)
   }
