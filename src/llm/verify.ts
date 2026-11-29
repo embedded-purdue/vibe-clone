@@ -24,21 +24,23 @@ export function textStatesDate(text: string, iso: string): boolean {
   return patterns.some((p) => new RegExp(p).test(t))
 }
 
-/** All clock times written in the text, as "HH:MM" (understands 7pm, 7:00 PM, 19:00, noon, midnight). */
-export function clockTimesIn(text: string): Set<string> {
+/** Clock times written in the text, in order, as "HH:MM" (understands 7pm, 7:00 PM, 19:00, noon, midnight). */
+export function clockTimeList(text: string): string[] {
   const t = squash(text)
-  const found = new Set<string>()
+  const found: { at: number; time: string }[] = []
   const pad = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
   for (const m of t.matchAll(/(?<!\d)(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?m\b/g)) {
     const hour = Number(m[1]) % 12
     if (Number(m[1]) < 1 || Number(m[1]) > 12) continue
-    found.add(pad(m[3] === 'p' ? hour + 12 : hour, Number(m[2] ?? 0)))
+    found.push({ at: m.index, time: pad(m[3] === 'p' ? hour + 12 : hour, Number(m[2] ?? 0)) })
   }
-  for (const m of t.matchAll(/(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s*[ap]\.?m\b)/g)) found.add(pad(Number(m[1]), Number(m[2])))
-  if (/\bnoon\b/.test(t)) found.add('12:00')
-  if (/\bmidnight\b/.test(t)) found.add('00:00')
-  return found
+  for (const m of t.matchAll(/(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s*[ap]\.?m\b)/g)) found.push({ at: m.index, time: pad(Number(m[1]), Number(m[2])) })
+  for (const m of t.matchAll(/\bnoon\b/g)) found.push({ at: m.index, time: '12:00' })
+  for (const m of t.matchAll(/\bmidnight\b/g)) found.push({ at: m.index, time: '00:00' })
+  return found.sort((x, y) => x.at - y.at).map((f) => f.time)
 }
+
+export const clockTimesIn = (text: string): Set<string> => new Set(clockTimeList(text))
 
 const STOP = new Set(['the', 'and', 'for', 'due', 'with', 'will', 'class', 'course', 'week', 'assignment'])
 // Too common to tell two items apart ("Midterm Exam" vs "Final Exam"), so they only count when nothing else is left.

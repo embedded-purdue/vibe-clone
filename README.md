@@ -164,14 +164,13 @@ npm run dev
 ```
 
 ### Importing a syllabus into the calendar
-Run the backend (port 8000) and the frontend together, then click **Import syllabus** in the calendar sidebar.
-The Vite dev server proxies `/api` to `http://localhost:8000`; set `VITE_API_BASE` to point elsewhere.
+Click **Import syllabus** in the calendar sidebar. Import runs entirely in the browser; no backend is needed.
 Dated items are pre-selected as calendar events; policies and items with unclear dates are listed as tasks and left unselected.
-The built-in agent is rule-based and fills in default times, so check the review list before adding.
+The built-in extraction is rule-based: it only reports dates and times written in the document and lists anything it cannot date as "date unclear". Check the review list before adding.
 `npm test` runs the frontend mapping tests.
 
 ### Choosing an AI provider for syllabus import
 Open **Settings → Syllabus import AI**. Options: Anthropic, OpenAI, Google Gemini, any OpenAI-compatible service, or a local server (Ollama / LM Studio). With none selected, the built-in rule-based extraction is used.
-Calls go straight from the browser to the provider; the API key is kept in this browser's `localStorage` and is never sent to the backend. Plain-text files, PDFs (text layer, or OCR for scanned pages, up to 30) and PNG/JPG images are read entirely in the browser; the OCR engine and English language data are served from this site (copied into `public/ocr` by `npm run dev`/`build`), so nothing is fetched from a CDN. DOCX still goes to the backend (whose extraction is a placeholder). Calendar events and tasks are saved in this browser's `localStorage`.
+Calls go straight from the browser to the provider; the API key is kept in this browser's `localStorage` and is never sent to the backend. Plain-text files, DOCX (via mammoth), PDFs (text layer, or OCR for scanned pages, up to 30) and PNG/JPG images are read entirely in the browser; the OCR engine and English language data are served from this site (copied into `public/ocr` by `npm run dev`/`build`), so nothing is fetched from a CDN. Calendar events and tasks are saved in this browser's `localStorage`.
 For Ollama, allow this site with `OLLAMA_ORIGINS` (for example `OLLAMA_ORIGINS=http://localhost:5173 ollama serve`). Some providers block browser requests (CORS); use **Test connection** to check.
 If the AI call fails, the importer falls back to the built-in extraction and says so.

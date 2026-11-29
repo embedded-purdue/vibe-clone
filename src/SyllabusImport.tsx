@@ -1,89 +1,47 @@
 import { useEffect, useRef, useState } from 'react'
 import { ocrFile } from './ocr.ts'
 import { abortError, isAbort, type StatusFn } from './llm/status.ts'
+import { extractWithRules } from './ruleExtract.ts'
 import { extractPdfText, hasUsableText } from './pdfText.ts'
 import { mapPipelineResult, type ImportItem, type PipelineResult } from './syllabusMap.ts'
 import { analyzeWithLlm } from './llm/analyze.ts'
 import { providerInfo } from './llm/providers.ts'
 import { activeProvider, loadAiSettings } from './llm/settings.ts'
 
-// Dev: Vite proxies /api to the FastAPI backend (see vite.config.ts). Override for other setups.
-const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
-const ACCEPT = '.pdf,.docx,.txt,.png,.jpg,.jpeg'
+const ACCEPT = '.pdf,.docx,.txt,.md,.png,.jpg,.jpeg'
 
-async function backendFetch(path: string, init?: RequestInit): Promise<Response> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE}${path}`, init)
-  } catch {
-    if (init?.signal?.aborted) throw abortError()
-    throw new Error('Could not reach the backend. Is it running on port 8000?')
-  }
-  if (!response.ok) {
-    // The Vite proxy answers 502/503/504 when nothing is listening on the backend port.
-    let message =
-      response.status >= 502 && response.status <= 504
-        ? 'Could not reach the backend. Is it running on port 8000?'
-        : `Upload failed (${response.status}).`
-    try {
-      const data = await response.json()
-      message = data?.error?.message ?? (typeof data?.detail === 'string' ? data.detail : message)
-    } catch {
-      /* keep default message */
-    }
-    throw new Error(message)
-  }
-  return response
-}
-
-function formWith(file: File): FormData {
-  const body = new FormData()
-  body.append('file', file)
-  return body
-}
-
-function isPdf(file: File): boolean {
-  return /\.pdf$/i.test(file.name) || file.type === 'application/pdf'
-}
+const isPdf = (file: File): boolean => /\.pdf$/i.test(file.name) || file.type === 'application/pdf'
+const isDocx = (file: File): boolean => /\.docx$/i.test(file.name)
 
 /**
- * Read a document's text without the backend: plain text directly, PDFs via their text layer,
- * and scanned PDFs / images via in-browser OCR. Returns null when the browser can't read it
- * (e.g. DOCX, or OCR unavailable) so the backend can try.
+ * Read a document's text entirely in the browser: plain text directly, DOCX via mammoth,
+ * PDFs via their text layer, and scanned PDFs / images via OCR.
  */
-async function readInBrowser(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<string | null> {
+async function readDocumentText(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<string> {
   if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) return file.text()
   const isImage = /\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/')
-  if (!isPdf(file) && !isImage) return null
+  if (!isPdf(file) && !isImage && !isDocx(file)) throw new Error('Unsupported file type. Use PDF, DOCX, TXT, PNG or JPG.')
   try {
+    if (isDocx(file)) {
+      onStatus('Reading document…')
+      const mammoth = await import('mammoth')
+      const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })
+      if (!hasUsableText(value)) throw new Error('No readable text found in that DOCX file.')
+      return value
+    }
     if (isPdf(file)) {
       onStatus('Reading PDF…')
       const text = await extractPdfText(file)
       if (hasUsableText(text)) return text
     }
     const text = await ocrFile(file, onStatus, signal)
-    return hasUsableText(text) ? text : null
+    if (!hasUsableText(text)) throw new Error('No readable text found in that file.')
+    return text
   } catch (err) {
     if (isAbort(err) || signal.aborted) throw abortError()
-    return null
+    if (err instanceof Error && /^(No readable|Unsupported)/.test(err.message)) throw err
+    throw new Error(`Could not read that file${err instanceof Error && err.message ? `: ${err.message}` : '.'}`, { cause: err })
   }
-}
-
-/** Basic path: the backend finds events with its built-in rules, from text we read in the browser when possible. */
-async function uploadSyllabus(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<PipelineResult> {
-  const text = await readInBrowser(file, onStatus, signal)
-  const upload = text === null ? file : new File([text], file.name.replace(/\.[^.]+$/, '') + '.txt', { type: 'text/plain' })
-  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(upload), signal })).json()
-}
-
-/** Text for the AI path: read in the browser if possible, otherwise converted by the backend. */
-async function readDocumentText(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<string> {
-  const text = await readInBrowser(file, onStatus, signal)
-  if (text !== null) return text
-  const { document_id: id } = await (await backendFetch('/v1/documents/upload', { method: 'POST', body: formWith(file), signal })).json()
-  await backendFetch(`/v1/documents/${id}/extract`, { method: 'POST', signal })
-  const extraction = await (await backendFetch(`/v1/documents/${id}/extract`, { signal })).json()
-  return extraction.full_text as string
 }
 
 function todayIso(): string {
@@ -125,11 +83,12 @@ export default function SyllabusImport({
     report('Reading document…')
     try {
       const ai = activeProvider(loadAiSettings())
+      const text = await readDocumentText(file, report, run.signal)
       let result: PipelineResult | undefined
       let aiFailure: string | null = null
       if (ai) {
         try {
-          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file, report, run.signal), todayIso(), undefined, report, run.signal)
+          result = await analyzeWithLlm(ai.id, ai.config, text, todayIso(), undefined, report, run.signal)
           setSource(`${providerInfo(ai.id).label} (${ai.config.model})`)
         } catch (err) {
           if (isAbort(err) || run.signal.aborted) throw abortError() // cancelled: don't fall back to basic extraction
@@ -138,14 +97,14 @@ export default function SyllabusImport({
         }
       }
       if (!result) {
-        result = await uploadSyllabus(file, report, run.signal)
+        result = extractWithRules(text, todayIso())
         setSource('Built-in basic extraction')
         if (aiFailure) setNotice(`${aiFailure} Used basic extraction instead.`)
       }
       setItems(mapPipelineResult(result))
     } catch (err) {
       if (isAbort(err) || run.signal.aborted) setNotice('Import cancelled.')
-      else setError(err instanceof Error ? err.message : 'Upload failed.')
+      else setError(err instanceof Error ? err.message : 'Could not read that file.')
     } finally {
       setBusy(false)
     }
