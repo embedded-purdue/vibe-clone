@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-ocr-assets.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-ocr-assets.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "node --test \"src/**/*.test.ts\"",
@@ -12,9 +14,11 @@
   },
   "dependencies": {
     "@mlc-ai/web-llm": "0.2.89",
+    "@tesseract.js-data/eng": "1.0.0",
     "pdfjs-dist": "5.4.149",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "tesseract.js": "6.0.1"
   },
   "devDependencies": {
     "@babel/core": "^8.0.6",

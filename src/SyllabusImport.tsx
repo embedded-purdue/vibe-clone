@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ocrFile, type StatusFn } from './ocr.ts'
 import { extractPdfText, hasUsableText } from './pdfText.ts'
 import { mapPipelineResult, type ImportItem, type PipelineResult } from './syllabusMap.ts'
 import { analyzeWithLlm } from './llm/analyze.ts'
@@ -39,34 +40,43 @@ function formWith(file: File): FormData {
   return body
 }
 
-/** Basic path: the backend extracts text and finds events with its built-in rules. */
-async function uploadSyllabus(file: File): Promise<PipelineResult> {
-  const upload = isPdf(file) ? await pdfAsTextFile(file) : file
-  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(upload) })).json()
-}
-
 function isPdf(file: File): boolean {
   return /\.pdf$/i.test(file.name) || file.type === 'application/pdf'
 }
 
-/** For a text-based PDF, a .txt copy of its text (the backend cannot read PDFs itself yet); otherwise the original. */
-async function pdfAsTextFile(file: File): Promise<File> {
+/**
+ * Read a document's text without the backend: plain text directly, PDFs via their text layer,
+ * and scanned PDFs / images via in-browser OCR. Returns null when the browser can't read it
+ * (e.g. DOCX, or OCR unavailable) so the backend can try.
+ */
+async function readInBrowser(file: File, onStatus: StatusFn): Promise<string | null> {
+  if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) return file.text()
+  const isImage = /\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/')
+  if (!isPdf(file) && !isImage) return null
   try {
-    const text = await extractPdfText(file)
-    if (hasUsableText(text)) return new File([text], file.name.replace(/\.pdf$/i, '.txt'), { type: 'text/plain' })
+    if (isPdf(file)) {
+      onStatus('Reading PDF…')
+      const text = await extractPdfText(file)
+      if (hasUsableText(text)) return text
+    }
+    const text = await ocrFile(file, onStatus)
+    return hasUsableText(text) ? text : null
   } catch {
-    /* fall through to the original file */
+    return null
   }
-  return file
 }
 
-/** Text and text-based PDFs are read in the browser; other formats are converted to text by the backend. */
-async function readDocumentText(file: File): Promise<string> {
-  if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) return file.text()
-  if (isPdf(file)) {
-    const converted = await pdfAsTextFile(file) // scanned PDFs come back unchanged and go to the backend
-    if (converted !== file) return converted.text()
-  }
+/** Basic path: the backend finds events with its built-in rules, from text we read in the browser when possible. */
+async function uploadSyllabus(file: File, onStatus: StatusFn): Promise<PipelineResult> {
+  const text = await readInBrowser(file, onStatus)
+  const upload = text === null ? file : new File([text], file.name.replace(/\.[^.]+$/, '') + '.txt', { type: 'text/plain' })
+  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(upload) })).json()
+}
+
+/** Text for the AI path: read in the browser if possible, otherwise converted by the backend. */
+async function readDocumentText(file: File, onStatus: StatusFn): Promise<string> {
+  const text = await readInBrowser(file, onStatus)
+  if (text !== null) return text
   const { document_id: id } = await (await backendFetch('/v1/documents/upload', { method: 'POST', body: formWith(file) })).json()
   await backendFetch(`/v1/documents/${id}/extract`, { method: 'POST' })
   const extraction = await (await backendFetch(`/v1/documents/${id}/extract`)).json()
@@ -103,7 +113,7 @@ export default function SyllabusImport({
       let aiFailure: string | null = null
       if (ai) {
         try {
-          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file), todayIso(), undefined, setStatus)
+          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file, setStatus), todayIso(), undefined, setStatus)
           setSource(`${providerInfo(ai.id).label} (${ai.config.model})`)
         } catch (err) {
           aiFailure = `AI extraction failed: ${err instanceof Error ? err.message : 'unknown error'}`
@@ -111,7 +121,7 @@ export default function SyllabusImport({
         }
       }
       if (!result) {
-        result = await uploadSyllabus(file)
+        result = await uploadSyllabus(file, setStatus)
         setSource('Built-in basic extraction')
         if (aiFailure) setNotice(`${aiFailure} Used basic extraction instead.`)
       }
