@@ -16,6 +16,7 @@ vibe-clone/
 │   ├── storage/            # Document & Event store
 │   └── main.py             # FastAPI entrypoint
 ├── tests/                  # Person 4: Pytest test suite (unit, integration, e2e)
+├── pipeline/               # Standalone server-side text extraction (pdfplumber, Tesseract, python-docx); not yet wired into app/
 ├── src/                    # Frontend: React + TypeScript + Vite UI
 ├── index.html              # Frontend entrypoint
 ├── vite.config.ts          # Vite configuration
