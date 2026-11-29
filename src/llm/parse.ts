@@ -9,6 +9,18 @@ function str(value: unknown): string | undefined {
   return text && !/^(null|none|n\/a|unknown)$/i.test(text) ? text : undefined
 }
 
+/** Accept "2026-10-15" and full timestamps like "2026-10-15T19:00:00.000Z" (taking the date as written). */
+function normalizeDate(value: string | undefined): string {
+  return /^\d{4}-\d{2}-\d{2}/.exec(value ?? '')?.[0] ?? value ?? ''
+}
+
+/** Accept "19:00", "7:00:00", "2026-10-15T19:00:00Z" → "19:00"; anything else is left for validation. */
+function normalizeClock(value: string | undefined): string | null {
+  if (!value) return null
+  const match = /(?:^|T)(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(value)
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : value
+}
+
 /** Pull the first top-level JSON object out of a model reply (tolerates fences and chatter). */
 function extractJson(reply: string): unknown {
   const start = reply.indexOf('{')
@@ -48,9 +60,10 @@ export function parseLlmReply(reply: string): PipelineResult {
       id: `llm-event-${index}`,
       title,
       type: type && EVENT_TYPES.has(type) ? type : 'other',
-      date: str(item.date) ?? '',
-      time: str(item.time) ?? null,
-      end_time: str(item.end_time) ?? null,
+      date: normalizeDate(str(item.date)),
+      time: normalizeClock(str(item.time)),
+      end_time: normalizeClock(str(item.end_time)),
+      evidence: str(item.evidence) ?? null,
     })
   })
 

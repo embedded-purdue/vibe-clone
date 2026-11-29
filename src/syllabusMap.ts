@@ -8,6 +8,7 @@ export type PipelineResult = {
     date: string
     time?: string | null
     end_time?: string | null
+    evidence?: string | null // quoted source text (AI extraction only)
   }[]
   reminders: { id: string; title: string; content: string; category: string }[]
 }

@@ -25,6 +25,7 @@ export function webGpuSupported(): boolean {
 
 // Minimal view of the WebLLM engine we use (keeps the heavy library out of the main bundle).
 type Engine = {
+  unload(): Promise<void>
   chat: {
     completions: {
       create(request: Record<string, unknown>): Promise<{ choices: { message: { content: string | null } }[] }>
@@ -40,6 +41,9 @@ export function loadBrowserModel(modelId: string, onStatus?: StatusFn): Promise<
     return Promise.reject(new Error('This browser does not support WebGPU. Try a recent Chrome, Edge or Safari, or pick another provider.'))
   }
   if (loaded?.modelId === modelId) return loaded.engine
+  // Switching models: free the previous one's GPU memory first.
+  const previous = loaded?.engine
+  previous?.then((e) => e.unload()).catch(() => undefined)
   const engine = (async () => {
     const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm')
     const worker = new Worker(new URL('./webllm.worker.ts', import.meta.url), { type: 'module' })

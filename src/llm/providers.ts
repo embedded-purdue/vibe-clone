@@ -20,7 +20,7 @@ export const PROVIDERS: ProviderInfo[] = [
   { id: 'gemini', label: 'Google Gemini', needsKey: true, needsBaseUrl: false, defaultModel: 'gemini-2.5-flash', defaultBaseUrl: 'https://generativelanguage.googleapis.com', hint: 'Key from aistudio.google.com' },
   { id: 'compatible', label: 'Other (OpenAI-compatible)', needsKey: true, needsBaseUrl: true, defaultModel: '', defaultBaseUrl: '', hint: 'Mistral, Groq, OpenRouter, etc. Must allow browser requests (CORS).' },
   { id: 'local', label: 'Local server (Ollama / LM Studio)', needsKey: false, needsBaseUrl: true, defaultModel: 'llama3.2', defaultBaseUrl: 'http://localhost:11434/v1', hint: 'Runs on your computer. Ollama needs OLLAMA_ORIGINS to allow this site.' },
-  { id: 'browser', label: 'Built-in model (runs in this browser)', needsKey: false, needsBaseUrl: false, defaultModel: DEFAULT_BROWSER_MODEL, defaultBaseUrl: '', hint: 'No account or install. Downloads a model once (about 1–5 GB, cached afterwards) and needs a WebGPU browser.' },
+  { id: 'browser', label: 'Built-in model (runs in this browser)', needsKey: false, needsBaseUrl: false, defaultModel: DEFAULT_BROWSER_MODEL, defaultBaseUrl: '', hint: 'No account or install. Downloads a model once (about 1–5 GB, cached afterwards) and needs a WebGPU browser. Slower than the other options: expect minutes, not seconds, per document.' },
 ]
 
 export function providerInfo(id: ProviderId): ProviderInfo {

@@ -17,7 +17,7 @@ test('parses a clean reply and assigns ids', () => {
     }),
   )
   assert.equal(result.course?.code, 'CS 18000')
-  assert.deepEqual(result.events[0], { id: 'llm-event-0', title: 'Midterm', type: 'exam', date: '2026-10-05', time: '19:00', end_time: null })
+  assert.deepEqual(result.events[0], { id: 'llm-event-0', title: 'Midterm', type: 'exam', date: '2026-10-05', time: '19:00', end_time: null, evidence: null })
   assert.equal(result.reminders[0].id, 'llm-reminder-0')
 })
 

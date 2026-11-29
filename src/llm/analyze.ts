@@ -2,6 +2,7 @@ import type { PipelineResult } from '../syllabusMap.ts'
 import { buildUserMessage, SYSTEM_PROMPT } from './prompt.ts'
 import { analyzeInBrowser, type StatusFn } from './browserModel.ts'
 import { parseLlmReply } from './parse.ts'
+import { verifyAgainstSource } from './verify.ts'
 import { buildRequest, extractReply, providerInfo, type ProviderConfig, type ProviderId } from './providers.ts'
 
 /** Longest document we send in one request (no chunking yet). */
@@ -55,10 +56,10 @@ export async function analyzeWithLlm(
   onStatus?: StatusFn,
 ): Promise<PipelineResult> {
   if (!text.trim()) throw new Error('The document has no readable text.')
-  if (id === 'browser') return analyzeInBrowser(config.model, text, referenceDate, onStatus)
+  if (id === 'browser') return verifyAgainstSource(await analyzeInBrowser(config.model, text, referenceDate, onStatus), text)
   if (text.length > MAX_DOCUMENT_CHARS) {
     throw new Error(`The document is too long for one request (${text.length.toLocaleString()} characters; limit ${MAX_DOCUMENT_CHARS.toLocaleString()}).`)
   }
   const reply = await callProvider(id, config, SYSTEM_PROMPT, buildUserMessage(text, referenceDate), fetchFn)
-  return parseLlmReply(reply)
+  return verifyAgainstSource(parseLlmReply(reply), text)
 }

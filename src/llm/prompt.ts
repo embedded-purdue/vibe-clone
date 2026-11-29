@@ -18,7 +18,7 @@ Rules:
 - Never invent a date or a time. If the document does not state one, use null (or an empty string where null is not allowed).
 - Dates must be ISO YYYY-MM-DD. Resolve dates written without a year using the term or year in the document, otherwise the reference date's year.
 - Times are 24-hour HH:MM exactly as stated in the document.
-- Merge duplicate mentions of the same item. Keep "evidence" to a short quote from the document.
+- Merge duplicate mentions of the same item. "evidence" must be the exact words from the document that state the date or time, at most 12 words.
 - Put non-dated course rules (late policy, grading breakdown, resources) in "reminders".
 - If nothing is found, return empty arrays.`
 
