@@ -171,6 +171,6 @@ The built-in agent is rule-based and fills in default times, so check the review
 
 ### Choosing an AI provider for syllabus import
 Open **Settings → Syllabus import AI**. Options: Anthropic, OpenAI, Google Gemini, any OpenAI-compatible service, or a local server (Ollama / LM Studio). With none selected, the built-in rule-based extraction is used.
-Calls go straight from the browser to the provider; the API key is kept in this browser's `localStorage` and is never sent to the backend. Plain-text files are read in the browser; PDFs/DOCX/images are converted to text by the backend first.
+Calls go straight from the browser to the provider; the API key is kept in this browser's `localStorage` and is never sent to the backend. Plain-text files and text-based PDFs are read in the browser; scanned PDFs, DOCX and images still go to the backend (whose OCR is not wired up yet, so those return placeholder text). Calendar events and tasks are saved in this browser's `localStorage`.
 For Ollama, allow this site with `OLLAMA_ORIGINS` (for example `OLLAMA_ORIGINS=http://localhost:5173 ollama serve`). Some providers block browser requests (CORS); use **Test connection** to check.
 If the AI call fails, the importer falls back to the built-in extraction and says so.

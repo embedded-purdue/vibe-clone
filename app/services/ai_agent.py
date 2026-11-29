@@ -113,7 +113,8 @@ class DefaultAiAgentService(IAiAgentService):
                         title=title_raw.strip(),
                         type=event_type,
                         date=norm_date,
-                        time="23:59" if event_type == EventType.ASSIGNMENT else "10:30",
+                        # The rule-based path does not read times, so leave unknown rather than guess.
+                        time=None,
                         confidence=0.95 if "Exam" in title_raw or "Midterm" in title_raw else 0.92,
                         course=course_code,
                         description=f"Extracted from {course_code} syllabus schedule",
@@ -126,34 +127,6 @@ class DefaultAiAgentService(IAiAgentService):
                         ],
                     )
                 )
-
-        # If no events found via regex (e.g. brief mock text), generate representative syllabus events
-        if not events:
-            events = [
-                CalendarEvent(
-                    id=str(uuid.uuid4()),
-                    document_id=document_id,
-                    title="Homework 1",
-                    type=EventType.ASSIGNMENT,
-                    date="2026-09-18",
-                    time="23:59",
-                    confidence=0.97,
-                    course=course_code,
-                    weight=EventWeight.NORMAL,
-                ),
-                CalendarEvent(
-                    id=str(uuid.uuid4()),
-                    document_id=document_id,
-                    title="Midterm Exam",
-                    type=EventType.EXAM,
-                    date="2026-10-15",
-                    time="19:00",
-                    confidence=0.96,
-                    course=course_code,
-                    weight=EventWeight.CRITICAL,
-                    location="Elliott Hall of Music",
-                ),
-            ]
 
         return events
 

@@ -115,3 +115,23 @@ async def test_pipeline_coordinator_pluggable_services():
     assert response.course.code == "CS 25100"
     assert len(response.events) == 1
     assert response.events[0].title == "Exam 1"
+
+
+@pytest.mark.asyncio
+async def test_rule_based_extraction_does_not_invent_times_or_events():
+    coordinator = PipelineCoordinator()
+
+    dated = await coordinator.run_full_pipeline(
+        filename="s.txt",
+        content=b"Course: CS 18000\nHomework 1: Due September 18, 2026",
+        content_type="text/plain",
+    )
+    assert dated.events_count >= 1
+    assert all(e.time is None for e in dated.events)
+
+    empty = await coordinator.run_full_pipeline(
+        filename="s.txt",
+        content=b"Course: CS 18000\nWelcome to the course. No dates are listed here.",
+        content_type="text/plain",
+    )
+    assert empty.events_count == 0

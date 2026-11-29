@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { extractPdfText, hasUsableText } from './pdfText.ts'
 import { mapPipelineResult, type ImportItem, type PipelineResult } from './syllabusMap.ts'
 import { analyzeWithLlm } from './llm/analyze.ts'
 import { providerInfo } from './llm/providers.ts'
@@ -40,12 +41,32 @@ function formWith(file: File): FormData {
 
 /** Basic path: the backend extracts text and finds events with its built-in rules. */
 async function uploadSyllabus(file: File): Promise<PipelineResult> {
-  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(file) })).json()
+  const upload = isPdf(file) ? await pdfAsTextFile(file) : file
+  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(upload) })).json()
 }
 
-/** Plain text is read in the browser; other formats are converted to text by the backend. */
+function isPdf(file: File): boolean {
+  return /\.pdf$/i.test(file.name) || file.type === 'application/pdf'
+}
+
+/** For a text-based PDF, a .txt copy of its text (the backend cannot read PDFs itself yet); otherwise the original. */
+async function pdfAsTextFile(file: File): Promise<File> {
+  try {
+    const text = await extractPdfText(file)
+    if (hasUsableText(text)) return new File([text], file.name.replace(/\.pdf$/i, '.txt'), { type: 'text/plain' })
+  } catch {
+    /* fall through to the original file */
+  }
+  return file
+}
+
+/** Text and text-based PDFs are read in the browser; other formats are converted to text by the backend. */
 async function readDocumentText(file: File): Promise<string> {
   if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) return file.text()
+  if (isPdf(file)) {
+    const converted = await pdfAsTextFile(file) // scanned PDFs come back unchanged and go to the backend
+    if (converted !== file) return converted.text()
+  }
   const { document_id: id } = await (await backendFetch('/v1/documents/upload', { method: 'POST', body: formWith(file) })).json()
   await backendFetch(`/v1/documents/${id}/extract`, { method: 'POST' })
   const extraction = await (await backendFetch(`/v1/documents/${id}/extract`)).json()

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { loadStored, saveStored } from './persist.ts'
 import './Calendar.css'
 import SyllabusImport from './SyllabusImport.tsx'
 import type { ImportItem } from './syllabusMap.ts'
@@ -111,6 +112,17 @@ const FREQ_META: Record<Recurrence['freq'], { label: string; unit: string }> = {
 }
 
 const DAY_MS = 86_400_000
+
+function isEventMap(v: unknown): v is EventMap {
+  return (
+    typeof v === 'object' && v !== null && !Array.isArray(v) &&
+    Object.values(v).every((list) => Array.isArray(list) && list.every((e) => typeof e?.id === 'string' && typeof e?.title === 'string'))
+  )
+}
+
+function isTaskList(v: unknown): v is Task[] {
+  return Array.isArray(v) && v.every((t) => typeof t?.id === 'string' && typeof t?.text === 'string')
+}
 
 function makeId() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -336,7 +348,7 @@ export default function Calendar({
   const [miniYear, setMiniYear] = useState(today.getFullYear())
   const [miniMonth, setMiniMonth] = useState(today.getMonth())
 
-  const [events, setEvents] = useState<EventMap>({})
+  const [events, setEvents] = useState<EventMap>(() => loadStored('calendar-events', {}, isEventMap))
   const [importOpen, setImportOpen] = useState(false)
   const [visible, setVisible] = useState<Record<Category, boolean>>({
     personal: true,
@@ -362,7 +374,10 @@ export default function Calendar({
   // Recurring entry waiting for "this / following / all" choice
   const [pendingDelete, setPendingDelete] = useState<RenderableEntry | null>(null)
 
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<Task[]>(() => loadStored('calendar-tasks', [], isTaskList))
+
+  useEffect(() => saveStored('calendar-events', events), [events])
+  useEffect(() => saveStored('calendar-tasks', tasks), [tasks])
   const [taskText, setTaskText] = useState('')
   const firedReminders = useRef(new Set<string>())
 
