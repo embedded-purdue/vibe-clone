@@ -168,3 +168,9 @@ The Vite dev server proxies `/api` to `http://localhost:8000`; set `VITE_API_BAS
 Dated items are pre-selected as calendar events; policies and items with unclear dates are listed as tasks and left unselected.
 The built-in agent is rule-based and fills in default times, so check the review list before adding.
 `npm test` runs the frontend mapping tests.
+
+### Choosing an AI provider for syllabus import
+Open **Settings → Syllabus import AI**. Options: Anthropic, OpenAI, Google Gemini, any OpenAI-compatible service, or a local server (Ollama / LM Studio). With none selected, the built-in rule-based extraction is used.
+Calls go straight from the browser to the provider; the API key is kept in this browser's `localStorage` and is never sent to the backend. Plain-text files are read in the browser; PDFs/DOCX/images are converted to text by the backend first.
+For Ollama, allow this site with `OLLAMA_ORIGINS` (for example `OLLAMA_ORIGINS=http://localhost:5173 ollama serve`). Some providers block browser requests (CORS); use **Test connection** to check.
+If the AI call fails, the importer falls back to the built-in extraction and says so.

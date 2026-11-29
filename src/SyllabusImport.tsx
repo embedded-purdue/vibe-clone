@@ -1,21 +1,26 @@
 import { useState } from 'react'
 import { mapPipelineResult, type ImportItem, type PipelineResult } from './syllabusMap.ts'
+import { analyzeWithLlm } from './llm/analyze.ts'
+import { providerInfo } from './llm/providers.ts'
+import { activeProvider, loadAiSettings } from './llm/settings.ts'
 
 // Dev: Vite proxies /api to the FastAPI backend (see vite.config.ts). Override for other setups.
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 const ACCEPT = '.pdf,.docx,.txt,.png,.jpg,.jpeg'
 
-async function uploadSyllabus(file: File): Promise<PipelineResult> {
-  const body = new FormData()
-  body.append('file', file)
+async function backendFetch(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE}/v1/pipeline/process`, { method: 'POST', body })
+    response = await fetch(`${API_BASE}${path}`, init)
   } catch {
     throw new Error('Could not reach the backend. Is it running on port 8000?')
   }
   if (!response.ok) {
-    let message = `Upload failed (${response.status}).`
+    // The Vite proxy answers 502/503/504 when nothing is listening on the backend port.
+    let message =
+      response.status >= 502 && response.status <= 504
+        ? 'Could not reach the backend. Is it running on port 8000?'
+        : `Upload failed (${response.status}).`
     try {
       const data = await response.json()
       message = data?.error?.message ?? (typeof data?.detail === 'string' ? data.detail : message)
@@ -24,7 +29,32 @@ async function uploadSyllabus(file: File): Promise<PipelineResult> {
     }
     throw new Error(message)
   }
-  return response.json()
+  return response
+}
+
+function formWith(file: File): FormData {
+  const body = new FormData()
+  body.append('file', file)
+  return body
+}
+
+/** Basic path: the backend extracts text and finds events with its built-in rules. */
+async function uploadSyllabus(file: File): Promise<PipelineResult> {
+  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(file) })).json()
+}
+
+/** Plain text is read in the browser; other formats are converted to text by the backend. */
+async function readDocumentText(file: File): Promise<string> {
+  if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) return file.text()
+  const { document_id: id } = await (await backendFetch('/v1/documents/upload', { method: 'POST', body: formWith(file) })).json()
+  await backendFetch(`/v1/documents/${id}/extract`, { method: 'POST' })
+  const extraction = await (await backendFetch(`/v1/documents/${id}/extract`)).json()
+  return extraction.full_text as string
+}
+
+function todayIso(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export default function SyllabusImport({
@@ -37,13 +67,32 @@ export default function SyllabusImport({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [items, setItems] = useState<ImportItem[] | null>(null)
+  const [source, setSource] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   async function handleFile(file: File | undefined) {
     if (!file) return
     setBusy(true)
     setError(null)
     try {
-      setItems(mapPipelineResult(await uploadSyllabus(file)))
+      const ai = activeProvider(loadAiSettings())
+      let result: PipelineResult | undefined
+      let aiFailure: string | null = null
+      if (ai) {
+        try {
+          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file), todayIso())
+          setSource(`${providerInfo(ai.id).label} (${ai.config.model})`)
+        } catch (err) {
+          aiFailure = `AI extraction failed: ${err instanceof Error ? err.message : 'unknown error'}`
+          setNotice(aiFailure)
+        }
+      }
+      if (!result) {
+        result = await uploadSyllabus(file)
+        setSource('Built-in basic extraction')
+        if (aiFailure) setNotice(`${aiFailure} Used basic extraction instead.`)
+      }
+      setItems(mapPipelineResult(result))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.')
     } finally {
@@ -76,6 +125,8 @@ export default function SyllabusImport({
         )}
 
         {error && <p className="import-error" role="alert">{error}</p>}
+        {notice && <p className="import-error" role="status">{notice}</p>}
+        {items && source && <p className="import-meta">Extracted with: {source}</p>}
 
         {items && (
           <>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import AiSettings from './AiSettings.tsx'
 import Calendar from './Calendar'
 
 type Theme = 'light' | 'dark' | 'color'
@@ -363,6 +364,8 @@ function App() {
             />
           </label>
         )}
+
+        <AiSettings />
 
         <div className="settings-actions">
           <button type="button" className="settings-apply" onClick={applyNotificationSettings}>

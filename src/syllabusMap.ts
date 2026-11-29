@@ -66,7 +66,7 @@ export function mapPipelineResult(result: PipelineResult): ImportItem[] {
         id: event.id,
         kind: 'task',
         title: prefix(event.title),
-        detail: `${event.type} — date unclear (“${event.date}”)`,
+        detail: `${event.type} — date unclear${event.date ? ` (“${event.date}”)` : ''}`,
         selected: false,
       })
     }

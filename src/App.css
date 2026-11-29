@@ -334,3 +334,69 @@
     border-right-color: var(--border);
   }
 }
+/* AI provider settings */
+.ai-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.ai-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.ai-settings select,
+.ai-settings input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.ai-key-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ai-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-hint,
+.ai-note {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.ai-error {
+  margin: 0;
+  color: #d9534f;
+  font-size: 13px;
+}
+
+.ai-test,
+.ai-key-row button {
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--text-h);
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ai-test {
+  align-self: flex-start;
+}
