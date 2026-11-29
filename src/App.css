@@ -400,3 +400,13 @@
 .ai-test {
   align-self: flex-start;
 }
+
+.import-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.import-progress progress {
+  width: 100%;
+}

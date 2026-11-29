@@ -46,3 +46,35 @@ test('fabricated evidence cannot vouch for a date the document lacks', () => {
   const reply = JSON.stringify({ course: null, events: [{ title: 'X', type: 'exam', date: '2026-12-25', evidence: 'Exam on December 25' }], reminders: [] })
   assert.equal(verifyAgainstSource(parseLlmReply(reply), DOC).events[0].date, '')
 })
+
+test('lazy evidence is fine when the document has a line stating the date for that item', () => {
+  const doc = 'CS 18000 Fall 2026\nMidterm Exam: October 15, 2026, 7:00 PM\nProject 2 due 2026-11-02'
+  const reply = JSON.stringify({
+    course: null,
+    events: [
+      { title: 'Midterm Exam', type: 'exam', date: '2026-10-15', time: '19:00', evidence: 'CS 18000 Fall 2026' },
+      { title: 'Project 2', type: 'project', date: '2026-11-02', time: '10:00', evidence: 'CS 18000 Fall 2026' },
+    ],
+    reminders: [],
+  })
+  const [mid, proj] = verifyAgainstSource(parseLlmReply(reply), doc).events
+  assert.deepEqual([mid.date, mid.time], ['2026-10-15', '19:00'])
+  assert.deepEqual([proj.date, proj.time], ['2026-11-02', null])
+})
+
+test("another item's date line does not vouch for this item", () => {
+  const doc = 'Homework 3 due September 18, 2026\nMidterm Exam: September 18, 2026'
+  const reply = JSON.stringify({
+    course: null,
+    events: [
+      { title: 'Homework 1', type: 'assignment', date: '2026-09-18', evidence: 'Homework 3 due September 18, 2026' },
+      { title: 'Final Exam', type: 'exam', date: '2026-09-18', evidence: '' },
+      { title: 'Homework 3', type: 'assignment', date: '2026-09-18', evidence: '' },
+    ],
+    reminders: [],
+  })
+  const [hw1, fin, hw3] = verifyAgainstSource(parseLlmReply(reply), doc).events
+  assert.equal(hw3.date, '2026-09-18')
+  assert.equal(fin.date, '') // only shares the generic word "exam" with the Midterm line
+  assert.equal(hw1.date, '') // evidence quote states the date, but for Homework 3
+})

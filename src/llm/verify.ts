@@ -40,21 +40,53 @@ export function clockTimesIn(text: string): Set<string> {
   return found
 }
 
+const STOP = new Set(['the', 'and', 'for', 'due', 'with', 'will', 'class', 'course', 'week', 'assignment'])
+// Too common to tell two items apart ("Midterm Exam" vs "Final Exam"), so they only count when nothing else is left.
+const GENERIC = new Set(['exam', 'test', 'paper', 'report'])
+const words = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? []
+
+/**
+ * Does this line talk about the same item as the title? At least half of the title's distinguishing
+ * words must appear, and the first small number ("Homework 3") must match exactly.
+ */
+function lineMentions(title: string, line: string): boolean {
+  const have = new Set(words(line))
+  const mine = words(title).filter((w) => !STOP.has(w))
+  const firstNumber = mine.find((w) => /^\d{1,3}$/.test(w))
+  if (firstNumber && !have.has(firstNumber)) return false
+  let names = mine.filter((w) => !/^\d+$/.test(w) && w.length >= 3)
+  const distinctive = names.filter((w) => !GENERIC.has(w))
+  if (distinctive.length > 0) names = distinctive
+  if (names.length === 0) return false
+  return names.filter((w) => have.has(w)).length >= Math.ceil(names.length / 2)
+}
+
 /**
  * Small or careless models sometimes invent dates and times. Keep a date/time only if the
- * source actually states it; otherwise clear it so the importer lists the item as "date unclear"
- * instead of putting a wrong entry on the calendar. The quoted evidence is used when it really
- * appears in the document; otherwise the whole document is searched.
+ * document actually states it for that item: a line (or the quoted evidence, if it really
+ * appears in the document) must state the date and mention the item. Otherwise the date is
+ * cleared so the importer lists the item as "date unclear" instead of putting a wrong entry
+ * on the calendar. Times must appear on or next to such a line.
  */
 export function verifyAgainstSource(result: PipelineResult, documentText: string): PipelineResult {
   const doc = squash(documentText)
+  const lines = documentText.split('\n')
   return {
     ...result,
     events: result.events.map((event) => {
-      const quoted = event.evidence ? squash(event.evidence) : ''
-      const haystack = quoted && doc.includes(quoted) ? event.evidence! : documentText
-      const dateOk = !event.date || textStatesDate(haystack, event.date)
-      const times = clockTimesIn(haystack)
+      const quote = event.evidence && doc.includes(squash(event.evidence)) ? event.evidence : ''
+      const context: string[] = quote ? [quote] : []
+      let dateOk = !event.date
+      if (event.date) {
+        if (quote && textStatesDate(quote, event.date) && lineMentions(event.title, quote)) dateOk = true
+        lines.forEach((line, i) => {
+          if (textStatesDate(line, event.date) && lineMentions(event.title, line)) {
+            dateOk = true
+            context.push(...lines.slice(Math.max(0, i - 1), i + 2)) // times often sit on the next line
+          }
+        })
+      }
+      const times = clockTimesIn(context.join('\n'))
       const time = dateOk && event.time && times.has(event.time) ? event.time : null
       const endTime = dateOk && event.end_time && times.has(event.end_time) ? event.end_time : null
       return { ...event, date: dateOk ? event.date : '', time, end_time: endTime }

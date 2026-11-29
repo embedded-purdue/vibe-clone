@@ -1,6 +1,7 @@
 import type { PipelineResult } from '../syllabusMap.ts'
 import { buildUserMessage, SYSTEM_PROMPT } from './prompt.ts'
-import { analyzeInBrowser, type StatusFn } from './browserModel.ts'
+import { analyzeInBrowser } from './browserModel.ts'
+import { abortError, type StatusFn } from './status.ts'
 import { parseLlmReply } from './parse.ts'
 import { verifyAgainstSource } from './verify.ts'
 import { buildRequest, extractReply, providerInfo, type ProviderConfig, type ProviderId } from './providers.ts'
@@ -8,7 +9,10 @@ import { buildRequest, extractReply, providerInfo, type ProviderConfig, type Pro
 /** Longest document we send in one request (no chunking yet). */
 export const MAX_DOCUMENT_CHARS = 100_000
 
-type FetchFn = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string }) => Promise<Response>
+type FetchFn = (
+  url: string,
+  init: { method: 'POST'; headers: Record<string, string>; body: string; signal?: AbortSignal },
+) => Promise<Response>
 
 function describeStatus(status: number, body: string): string {
   if (status === 401 || status === 403) return `The provider rejected the API key (${status}).`
@@ -25,6 +29,7 @@ export async function callProvider(
   system: string,
   user: string,
   fetchFn: FetchFn = (url, init) => fetch(url, init),
+  signal?: AbortSignal,
 ): Promise<string> {
   const info = providerInfo(id)
   if (info.needsKey && !config.apiKey) throw new Error(`Add your ${info.label} API key in Settings.`)
@@ -34,8 +39,9 @@ export async function callProvider(
   const { url, init } = buildRequest(id, config, system, user)
   let response: Response
   try {
-    response = await fetchFn(url, init)
+    response = await fetchFn(url, { ...init, signal })
   } catch {
+    if (signal?.aborted) throw abortError()
     const host = new URL(config.baseUrl).host
     throw new Error(
       id === 'local'
@@ -54,12 +60,13 @@ export async function analyzeWithLlm(
   referenceDate: string,
   fetchFn?: FetchFn,
   onStatus?: StatusFn,
+  signal?: AbortSignal,
 ): Promise<PipelineResult> {
   if (!text.trim()) throw new Error('The document has no readable text.')
-  if (id === 'browser') return verifyAgainstSource(await analyzeInBrowser(config.model, text, referenceDate, onStatus), text)
+  if (id === 'browser') return verifyAgainstSource(await analyzeInBrowser(config.model, text, referenceDate, onStatus, signal), text)
   if (text.length > MAX_DOCUMENT_CHARS) {
     throw new Error(`The document is too long for one request (${text.length.toLocaleString()} characters; limit ${MAX_DOCUMENT_CHARS.toLocaleString()}).`)
   }
-  const reply = await callProvider(id, config, SYSTEM_PROMPT, buildUserMessage(text, referenceDate), fetchFn)
+  const reply = await callProvider(id, config, SYSTEM_PROMPT, buildUserMessage(text, referenceDate), fetchFn, signal)
   return verifyAgainstSource(parseLlmReply(reply), text)
 }

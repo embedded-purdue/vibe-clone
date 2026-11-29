@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { ocrFile, type StatusFn } from './ocr.ts'
+import { useEffect, useRef, useState } from 'react'
+import { ocrFile } from './ocr.ts'
+import { abortError, isAbort, type StatusFn } from './llm/status.ts'
 import { extractPdfText, hasUsableText } from './pdfText.ts'
 import { mapPipelineResult, type ImportItem, type PipelineResult } from './syllabusMap.ts'
 import { analyzeWithLlm } from './llm/analyze.ts'
@@ -15,6 +16,7 @@ async function backendFetch(path: string, init?: RequestInit): Promise<Response>
   try {
     response = await fetch(`${API_BASE}${path}`, init)
   } catch {
+    if (init?.signal?.aborted) throw abortError()
     throw new Error('Could not reach the backend. Is it running on port 8000?')
   }
   if (!response.ok) {
@@ -49,7 +51,7 @@ function isPdf(file: File): boolean {
  * and scanned PDFs / images via in-browser OCR. Returns null when the browser can't read it
  * (e.g. DOCX, or OCR unavailable) so the backend can try.
  */
-async function readInBrowser(file: File, onStatus: StatusFn): Promise<string | null> {
+async function readInBrowser(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<string | null> {
   if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) return file.text()
   const isImage = /\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/')
   if (!isPdf(file) && !isImage) return null
@@ -59,27 +61,28 @@ async function readInBrowser(file: File, onStatus: StatusFn): Promise<string | n
       const text = await extractPdfText(file)
       if (hasUsableText(text)) return text
     }
-    const text = await ocrFile(file, onStatus)
+    const text = await ocrFile(file, onStatus, signal)
     return hasUsableText(text) ? text : null
-  } catch {
+  } catch (err) {
+    if (isAbort(err) || signal.aborted) throw abortError()
     return null
   }
 }
 
 /** Basic path: the backend finds events with its built-in rules, from text we read in the browser when possible. */
-async function uploadSyllabus(file: File, onStatus: StatusFn): Promise<PipelineResult> {
-  const text = await readInBrowser(file, onStatus)
+async function uploadSyllabus(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<PipelineResult> {
+  const text = await readInBrowser(file, onStatus, signal)
   const upload = text === null ? file : new File([text], file.name.replace(/\.[^.]+$/, '') + '.txt', { type: 'text/plain' })
-  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(upload) })).json()
+  return (await backendFetch('/v1/pipeline/process', { method: 'POST', body: formWith(upload), signal })).json()
 }
 
 /** Text for the AI path: read in the browser if possible, otherwise converted by the backend. */
-async function readDocumentText(file: File, onStatus: StatusFn): Promise<string> {
-  const text = await readInBrowser(file, onStatus)
+async function readDocumentText(file: File, onStatus: StatusFn, signal: AbortSignal): Promise<string> {
+  const text = await readInBrowser(file, onStatus, signal)
   if (text !== null) return text
-  const { document_id: id } = await (await backendFetch('/v1/documents/upload', { method: 'POST', body: formWith(file) })).json()
-  await backendFetch(`/v1/documents/${id}/extract`, { method: 'POST' })
-  const extraction = await (await backendFetch(`/v1/documents/${id}/extract`)).json()
+  const { document_id: id } = await (await backendFetch('/v1/documents/upload', { method: 'POST', body: formWith(file), signal })).json()
+  await backendFetch(`/v1/documents/${id}/extract`, { method: 'POST', signal })
+  const extraction = await (await backendFetch(`/v1/documents/${id}/extract`, { signal })).json()
   return extraction.full_text as string
 }
 
@@ -101,33 +104,48 @@ export default function SyllabusImport({
   const [source, setSource] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [status, setStatus] = useState('Reading document…')
+  const [fraction, setFraction] = useState<number | undefined>()
+  const controller = useRef<AbortController | null>(null)
+
+  // Closing the dialog mid-import stops the work too.
+  useEffect(() => () => controller.current?.abort(), [])
+
+  const report: StatusFn = (text, value) => {
+    setStatus(text)
+    setFraction(value)
+  }
 
   async function handleFile(file: File | undefined) {
     if (!file) return
+    const run = new AbortController()
+    controller.current = run
     setBusy(true)
     setError(null)
-    setStatus('Reading document…')
+    setNotice(null)
+    report('Reading document…')
     try {
       const ai = activeProvider(loadAiSettings())
       let result: PipelineResult | undefined
       let aiFailure: string | null = null
       if (ai) {
         try {
-          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file, setStatus), todayIso(), undefined, setStatus)
+          result = await analyzeWithLlm(ai.id, ai.config, await readDocumentText(file, report, run.signal), todayIso(), undefined, report, run.signal)
           setSource(`${providerInfo(ai.id).label} (${ai.config.model})`)
         } catch (err) {
+          if (isAbort(err) || run.signal.aborted) throw abortError() // cancelled: don't fall back to basic extraction
           aiFailure = `AI extraction failed: ${err instanceof Error ? err.message : 'unknown error'}`
           setNotice(aiFailure)
         }
       }
       if (!result) {
-        result = await uploadSyllabus(file, setStatus)
+        result = await uploadSyllabus(file, report, run.signal)
         setSource('Built-in basic extraction')
         if (aiFailure) setNotice(`${aiFailure} Used basic extraction instead.`)
       }
       setItems(mapPipelineResult(result))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed.')
+      if (isAbort(err) || run.signal.aborted) setNotice('Import cancelled.')
+      else setError(err instanceof Error ? err.message : 'Upload failed.')
     } finally {
       setBusy(false)
     }
@@ -151,9 +169,21 @@ export default function SyllabusImport({
               type="file"
               accept={ACCEPT}
               disabled={busy}
-              onChange={(e) => void handleFile(e.target.files?.[0])}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = '' // lets the same file be chosen again after a cancel
+                void handleFile(file)
+              }}
             />
-            {busy && <p role="status">{status}</p>}
+            {busy && (
+              <div className="import-progress">
+                <p role="status">{status}</p>
+                <progress max={1} value={fraction} aria-label="Import progress" />
+                <button type="button" onClick={() => controller.current?.abort()}>
+                  Cancel
+                </button>
+              </div>
+            )}
           </>
         )}
 
