@@ -8,12 +8,12 @@ export type BrowserModel = { id: string; label: string; gpuMemoryGB: number }
 
 /** Prebuilt WebLLM models (ids from @mlc-ai/web-llm's model list), smallest first. */
 export const BROWSER_MODELS: BrowserModel[] = [
-  { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 1B — smallest, least accurate', gpuMemoryGB: 0.9 },
+  { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 1B — recommended, fastest', gpuMemoryGB: 0.9 },
   { id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 1.5B — small', gpuMemoryGB: 1.6 },
-  { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 3B — recommended', gpuMemoryGB: 2.5 },
+  { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 3B — more accurate, much slower', gpuMemoryGB: 2.5 },
   { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 7B — most accurate, large', gpuMemoryGB: 5.1 },
 ]
-export const DEFAULT_BROWSER_MODEL = 'Qwen2.5-3B-Instruct-q4f16_1-MLC'
+export const DEFAULT_BROWSER_MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC'
 
 /** Small models have a ~4k-token window, so documents are processed in pieces. */
 const CHUNK_CHARS = 5000
