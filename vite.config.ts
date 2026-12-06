@@ -4,6 +4,8 @@ import babel from '@rolldown/plugin-babel'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Served from https://<org>.github.io/vibe-clone/ on GitHub Pages.
+  base: '/vibe-clone/',
   plugins: [
     react(),
     babel({
