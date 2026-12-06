@@ -4,8 +4,8 @@ import babel from '@rolldown/plugin-babel'
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Served from the root of its own subdomain (GitHub Pages custom domain).
-  base: '/',
+  // Defaults to the site root; set BASE_PATH (e.g. /esapcode/) when served from a subpath.
+  base: process.env.BASE_PATH ?? '/',
   plugins: [
     react(),
     babel({
