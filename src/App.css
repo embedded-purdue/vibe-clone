@@ -71,6 +71,8 @@
   background: var(--bg);
   border-right: 1px solid var(--border);
   box-shadow: var(--shadow);
+  overflow-y: auto;              /* ← add: lets the panel scroll */
+  overscroll-behavior: contain;  /* ← add: stops the calendar behind it scrolling too */
   transform: translateX(-100%);
   visibility: hidden;
   transition: transform 280ms ease, visibility 0s linear 280ms;
